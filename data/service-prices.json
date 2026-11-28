@@ -2,34 +2,34 @@
   "prices": {
     "30-day-roadmap": {
       "price": {
-        "usd": 2000,
-        "aud": 2953
+        "aud": 2200,
+        "usd": 1462
       }
     },
     "regulatory-roadmap": {
       "price": {
-        "usd": 2000,
-        "aud": 2953
+        "aud": 2200,
+        "usd": 1462
       }
     },
     "stack-selection": {
       "price": {
-        "usd": 2000,
-        "aud": 2953
+        "aud": 2200,
+        "usd": 1462
       }
     },
     "ai-agent-hosting": {
       "setup": {
-        "usd": 2000,
-        "aud": 2953
+        "aud": 1500,
+        "usd": 997
       }
     },
     "tokens": {
       "perToken": {
-        "usd": 0.68,
-        "aud": 1
+        "aud": 1,
+        "usd": 0.68
       }
     }
   },
-  "updatedAt": "2026-11-17T01:37:16.903Z"
+  "updatedAt": "2026-11-28T21:24:52.936Z"
 }
