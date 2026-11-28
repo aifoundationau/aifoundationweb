@@ -287,8 +287,8 @@ In strict compliance with statutory recordkeeping under the Australian Corporati
 | Return: `country` | String | `x-vercel-ip-country` request header | Public | ISO 3166-1 alpha-2 code, or `''` when unknown. Not stored; the response is sent with `Cache-Control: private, no-store`. | In-memory transient. |
 
 #### Display Rule
-- Visitors whose country is `AU` see the AUD price. When the AUD box is blank they see the USD price.
-- All other visitors see the USD price. AUD prices are never shown outside Australia.
+- **AUD is the default currency**: Visitors in Australia (`AU`) or with unknown geolocation see the AUD price (falling back to USD only if no AUD price exists).
+- Visitors geolocating from other countries see the USD price (using the saved USD price or converting the AUD price via `GET /api/exchange-rates/aud-usd` / `audToUsdRate`).
 - With no price to show, the service card says "Price on request".
 - When the server can't tell the country (local development), the browser uses the location bar's place.
 
@@ -332,7 +332,7 @@ In strict compliance with statutory recordkeeping under the Australian Corporati
 
 #### Purchase Rules
 - Tokens are bought 10 at a time. The token box starts at 10; each + adds 10 and each - takes 10 off, with no upper limit. Buyers can also type any multiple of 10 (other amounts are rounded up to the next 10). One request is capped at 1,000,000,000 tokens to catch typing mistakes.
-- The price is the admin's price per token (Domain 10, `tokens.perToken`), chosen by the Domain 10 display rule (AUD in Australia when set, otherwise USD). When the USD box is blank, a token costs the default USD $1 (`DEFAULT_TOKEN_PRICE`). Token prices keep their cents (e.g. AUD 1.43), and the total is tokens × price per token, rounded to the cent. It must be from 0.50 to 999,999.99, Stripe's limits for one card payment.
+- The price is the admin's price per token (Domain 10, `tokens.perToken`), chosen by the Domain 10 display rule (AUD by default in Australia or when unknown, converted to USD for international visitors). When the AUD box is blank, a token costs the default AUD $1 (`DEFAULT_TOKEN_PRICE`). Token prices keep their cents (e.g. AUD 1.00 or USD 0.68), and the total is tokens × price per token, rounded to the cent. It must be from 0.50 to 999,999.99, Stripe's limits for one card payment.
 - The server works out every amount; the browser only sends the number of tokens.
 - Tokens are credited only after Stripe reports the checkout as `paid`, in one atomic commit that creates the `purchase_<sessionId>` ledger entry (which must not exist yet) and increments `token_balance`.
 - No token checkout is started while balances can't be reached or the buyer has no profile, so a payment is never taken that can't be credited.

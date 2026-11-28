@@ -626,10 +626,18 @@ function visitorCountry(req) {
 
 app.get('/api/services/prices', async (req, res) => {
     try {
-        const saved = await servicePrices.read();
+        const [saved, rateInfo] = await Promise.all([
+            servicePrices.read(),
+            exchangeRates.audToUsd().catch(() => null)
+        ]);
         // The answer depends on the visitor's country, so it must never be cached and shared
         res.setHeader('Cache-Control', 'private, no-store');
-        res.json({ country: visitorCountry(req), prices: saved.prices, updatedAt: saved.updatedAt });
+        res.json({
+            country: visitorCountry(req),
+            prices: saved.prices,
+            audToUsdRate: rateInfo ? rateInfo.rate : null,
+            updatedAt: saved.updatedAt
+        });
     } catch (e) {
         console.error('[Service Prices] Read error:', e);
         sendServerError(res, e);
@@ -658,7 +666,18 @@ app.put('/api/services/prices', requireAdmin, async (req, res) => {
     }
 });
 
-// Today's USD to AUD rate for Services & Pricing, where typing a USD price fills its AUD box (exchange-rates.js)
+// Today's AUD to USD rate for Services & Pricing (AUD is default; USD box auto-fills & non-AU visitors convert AUD -> USD)
+app.get('/api/exchange-rates/aud-usd', requireAdmin, async (req, res) => {
+    try {
+        const { rate, date } = await exchangeRates.audToUsd();
+        res.json({ rate, date, source: 'Frankfurter' });
+    } catch (e) {
+        console.warn('[Exchange Rate] Lookup failed:', e.message);
+        res.status(503).json({ error: 'Today\'s exchange rate could not be fetched.' });
+    }
+});
+
+// Compatibility route returning inverse rate (USD to AUD)
 app.get('/api/exchange-rates/usd-aud', requireAdmin, async (req, res) => {
     try {
         const { rate, date } = await exchangeRates.usdToAud();
@@ -670,14 +689,18 @@ app.get('/api/exchange-rates/usd-aud', requireAdmin, async (req, res) => {
 });
 
 // TOKENS API (token-balances.js). One balance per user, users/{uid}.token_balance, shared by all the owner's apps.
-// Tokens cost the admin's price per token (Services & Pricing; USD $1 when the USD box is blank) and are bought 10 at a
-// time: AUD for visitors in Australia when an AUD price is set, USD otherwise. The server works out every amount itself;
-// the browser only says how many tokens
+// Tokens cost the admin's price per token (Services & Pricing; AUD $1 default when blank) and are bought 10 at a time:
+// AUD by default (Australia or unknown country), converted to USD for visitors geolocating outside Australia.
 
 // The price of one token for this visitor (token prices keep their cents)
 async function tokenPriceFor(req) {
-    const saved = await servicePrices.read();
-    return servicePricing.tokenPrice(saved.prices, visitorCountry(req));
+    const [saved, rateInfo] = await Promise.all([
+        servicePrices.read(),
+        exchangeRates.audToUsd().catch(() => null)
+    ]);
+    return servicePricing.tokenPrice(saved.prices, visitorCountry(req), {
+        audToUsdRate: rateInfo ? rateInfo.rate : null
+    });
 }
 
 // Keep the transactions record in step with a settled token checkout (best effort: the balance is what counts)
@@ -782,15 +805,16 @@ app.post('/api/tokens/checkout', requireAuth, async (req, res) => {
             uid: req.user.uid,
             tokens: String(tokens)
         };
+        const checkoutCurrency = total.currency.toLowerCase();
         const session = await stripe.checkout.sessions.create({
             mode: 'payment',
-            currency: 'aud',
+            currency: checkoutCurrency,
             automatic_tax: { enabled: true },
             customer_creation: 'always',
             invoice_creation: { enabled: true },
             line_items: [{
                 price_data: {
-                    currency: 'aud',
+                    currency: checkoutCurrency,
                     tax_behavior: 'exclusive',
                     product_data: { name: `${tokensText} AI Foundation tokens` },
                     unit_amount: Math.round(total.amount * 100)

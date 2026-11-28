@@ -2115,8 +2115,8 @@ const postObserver = new IntersectionObserver((entries) => {
     const servicePricesStatus = document.getElementById('servicePricesStatus');
     const servicePricesUpdated = document.getElementById('servicePricesUpdated');
     const servicePricesRate = document.getElementById('servicePricesRate');
-    let servicePricesData = null; // last answer from /api/services/prices: { country, prices, updatedAt }
-    let usdAudRate = null; // last answer from /api/exchange-rates/usd-aud: { rate, date }, null until fetched
+    let servicePricesData = null; // last answer from /api/services/prices: { country, prices, audToUsdRate, updatedAt }
+    let audUsdRate = null; // last answer from /api/exchange-rates/aud-usd: { rate, date }, null until fetched
 
     // The server's IP geolocation decides; when it can't tell (local development), the location bar's place does
     function serviceVisitorCountry() {
@@ -2139,11 +2139,15 @@ const postObserver = new IntersectionObserver((entries) => {
             return;
         }
         const country = serviceVisitorCountry();
+        const audToUsdRate = servicePricesData && servicePricesData.audToUsdRate > 0 ? servicePricesData.audToUsdRate : null;
         servicePriceBoxes.forEach(box => {
             const service = pricing.SERVICES.find(s => s.id === box.getAttribute('data-service-price'));
             if (!service) return;
             const saved = (servicePricesData && servicePricesData.prices && servicePricesData.prices[service.id]) || {};
-            const lines = service.parts.map(part => ({ part, price: pricing.resolvePrice(saved[part.key], country) }));
+            const lines = service.parts.map(part => ({
+                part,
+                price: pricing.resolvePrice(saved[part.key], country, { audToUsdRate })
+            }));
             const name = `<span class="service-price-name">${escapeHtml(service.name)}</span>`;
             if (lines.length > 1 && lines.some(line => line.price)) {
                 // A service with more than one price shows each on its own line
@@ -2216,7 +2220,7 @@ const postObserver = new IntersectionObserver((entries) => {
                         <input type="text" inputmode="decimal" autocomplete="off"
                             data-service="${escapeHtml(service.id)}" data-part="${escapeHtml(part.key)}" data-currency="${escapeHtml(currency.key)}"
                             value="${escapeHtml(servicePriceBoxValue(saved[part.key] && saved[part.key][currency.key]))}"
-                            placeholder="${escapeHtml((part.placeholders && part.placeholders[currency.key]) || (currency.key === 'aud' ? 'Uses USD price' : 'Not set'))}"
+                            placeholder="${escapeHtml((part.placeholders && part.placeholders[currency.key]) || (currency.key === 'usd' ? 'Auto-converts from AUD' : 'Not set'))}"
                             aria-label="${escapeHtml(`${service.name}, ${part.label}, ${currency.name}`)}">
                     </label>`).join('')}
                 </div>`).join('')}
@@ -2224,20 +2228,20 @@ const postObserver = new IntersectionObserver((entries) => {
         }).join('');
     }
 
-    // Today's USD to AUD rate (Frankfurter, through the server) for filling in AUD boxes, and the note saying so
-    async function loadUsdAudRate() {
+    // Today's AUD to USD rate (Frankfurter, through the server) for filling in USD boxes, and the note saying so
+    async function loadAudUsdRate() {
         if (!servicePricesRate) return;
         try {
-            const res = await fetch('/api/exchange-rates/usd-aud');
+            const res = await fetch('/api/exchange-rates/aud-usd');
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !(data.rate > 0)) throw new Error(data.error || `HTTP ${res.status}`);
-            usdAudRate = { rate: data.rate, date: data.date };
+            audUsdRate = { rate: data.rate, date: data.date };
             const day = new Date(`${data.date}T00:00:00Z`);
             const dayText = isNaN(day.getTime()) ? '' : `, ${day.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
-            servicePricesRate.textContent = `Typing a USD price fills in its AUD box at today's rate, rounded to the nearest dollar (token prices to the cent): 1 USD = ${data.rate} AUD (Frankfurter${dayText}). You can still change the AUD amount.`;
+            servicePricesRate.textContent = `AUD is the default currency. Typing an AUD price fills in its USD box at today's rate, rounded to the nearest dollar (token prices to the cent): 1 AUD = ${data.rate} USD (Frankfurter${dayText}). Visitors outside Australia see the USD price.`;
         } catch (e) {
-            usdAudRate = null;
-            servicePricesRate.textContent = 'Today\'s exchange rate could not be fetched, so AUD boxes won\'t fill in by themselves. Enter AUD prices yourself.';
+            audUsdRate = null;
+            servicePricesRate.textContent = 'Today\'s exchange rate could not be fetched, so USD boxes won\'t fill in by themselves. Enter USD prices yourself if needed.';
         }
         servicePricesRate.hidden = false;
     }
@@ -2248,7 +2252,7 @@ const postObserver = new IntersectionObserver((entries) => {
         if (servicePricesSaveBtn) servicePricesSaveBtn.disabled = true;
         servicePricesRows.innerHTML = '';
         setServicePricesStatus('Loading saved prices...');
-        loadUsdAudRate();
+        loadAudUsdRate();
         try {
             const res = await fetch('/api/services/prices');
             const data = await res.json().catch(() => ({}));
@@ -2269,14 +2273,14 @@ const postObserver = new IntersectionObserver((entries) => {
             const field = e.target.closest('.service-prices-field');
             if (field) field.classList.remove('is-invalid');
 
-            // Typing a USD price fills in the AUD box beside it at today's rate
-            if (!usdAudRate || e.target.dataset.currency !== 'usd') return;
+            // Typing an AUD price fills in the USD box beside it at today's rate
+            if (!audUsdRate || e.target.dataset.currency !== 'aud') return;
             const pricing = window.ServicePricing;
-            const aud = pricing.convertUsdToAud(e.target.value, usdAudRate.rate, { decimals: pricing.priceDecimals(e.target.dataset.service) });
-            const audInput = e.target.closest('.service-prices-row').querySelector('input[data-currency="aud"]');
-            if (aud === null || !audInput) return;
-            audInput.value = servicePriceBoxValue(aud);
-            audInput.closest('.service-prices-field').classList.remove('is-invalid');
+            const usd = pricing.convertAudToUsd(e.target.value, audUsdRate.rate, { decimals: pricing.priceDecimals(e.target.dataset.service) });
+            const usdInput = e.target.closest('.service-prices-row').querySelector('input[data-currency="usd"]');
+            if (usd === null || !usdInput) return;
+            usdInput.value = servicePriceBoxValue(usd);
+            usdInput.closest('.service-prices-field').classList.remove('is-invalid');
         });
 
         // Service prices are whole dollars: leaving a box shows its amount rounded to the nearest dollar (1,499.95 becomes

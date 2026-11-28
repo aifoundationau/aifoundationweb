@@ -248,7 +248,7 @@
                                             <span class="item-icon-wrap"><i class="fa-solid fa-tags"></i></span>
                                             <div class="item-text">
                                                 <strong>Services &amp; Pricing</strong>
-                                                <small>Service prices in USD &amp; AUD</small>
+                                                <small>Service prices in AUD &amp; USD</small>
                                             </div>
                                         </button>
                                     </li>
@@ -1522,7 +1522,7 @@
                                     <i class="fa-solid fa-list-check"></i>
                                     <span>Manage Posts</span>
                                 </li>
-                                <li class="sidebar-item" data-target="admin-services-pricing" title="Service prices in USD & AUD">
+                                <li class="sidebar-item" data-target="admin-services-pricing" title="Service prices in AUD & USD">
                                     <i class="fa-solid fa-tags"></i>
                                     <span>Services &amp; Pricing</span>
                                 </li>
@@ -1635,7 +1635,7 @@
                                         <i class="fa-solid fa-tags"></i>
                                     </div>
                                     <strong style="display: block; font-size: 1rem; color: #0f172a; margin-bottom: 4px;">Services &amp; Pricing</strong>
-                                    <small style="color: #64748b; font-size: 0.82rem; line-height: 1.4; display: block;">Service prices in USD &amp; AUD</small>
+                                    <small style="color: #64748b; font-size: 0.82rem; line-height: 1.4; display: block;">Service prices in AUD &amp; USD</small>
                                 </div>
 
                                 <div class="admin-overview-card" data-jump="admin-database-activity" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; cursor: pointer; transition: all 0.2s;">
@@ -2467,7 +2467,7 @@
                                     Services &amp; Pricing
                                 </h2>
                                 <p style="font-size: 0.88rem; color: #64748b; margin: 0; line-height: 1.5;">
-                                    Enter each price in US dollars and Australian dollars. Service prices are whole dollars (decimals are rounded to the nearest dollar); token prices keep their cents. Visitors in Australia see the AUD price, or the USD price when the AUD box is blank. Everyone else sees the USD price. Leave both boxes blank to show &ldquo;Price on request&rdquo;.
+                                    Enter each price in Australian dollars (AUD is the default currency). Typing an AUD price automatically converts and fills US dollars for international visitors; token prices keep their cents. Visitors in Australia or without country geolocation see the AUD price; visitors geolocating from other countries see the converted USD price. Leave both boxes blank to show &ldquo;Price on request&rdquo;.
                                 </p>
                             </div>
                             <p id="servicePricesRate" class="service-prices-rate" hidden></p>
@@ -3241,8 +3241,8 @@
     <script type="module" src="firebase-client.js?v=41"></script>
 
     <script src="site-locale.js?v=1"></script>
-    <script src="service-pricing.js?v=8"></script>
-    <script src="app.js?v=82"></script>
+    <script src="service-pricing.js?v=9"></script>
+    <script src="app.js?v=83"></script>
     <script src="install-app.js?v=1"></script>
     <script src="membership.js?v=5"></script>
 </body>

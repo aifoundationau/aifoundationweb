@@ -119,18 +119,20 @@ test('cleanPrices: missing or malformed input gives blank prices', () => {
     }
 });
 
-test('resolvePrice: AUD only in Australia, USD by default, USD in Australia when no AUD price is set', () => {
+test('resolvePrice: AUD is default currency (AU & unknown), international visitors get USD (saved or converted from AUD)', () => {
     const both = { usd: 1500, aud: 2300 };
     const usdOnly = { usd: 1500, aud: null };
     const audOnly = { usd: null, aud: 2300 };
     assert.deepEqual(pricing.resolvePrice(both, 'AU'), { currency: 'AUD', amount: 2300 });
     assert.deepEqual(pricing.resolvePrice(both, 'au'), { currency: 'AUD', amount: 2300 });
+    assert.deepEqual(pricing.resolvePrice(both, ''), { currency: 'AUD', amount: 2300 });
     assert.deepEqual(pricing.resolvePrice(both, 'US'), { currency: 'USD', amount: 1500 });
     assert.deepEqual(pricing.resolvePrice(both, 'NZ'), { currency: 'USD', amount: 1500 });
-    assert.deepEqual(pricing.resolvePrice(both, ''), { currency: 'USD', amount: 1500 });
-    assert.deepEqual(pricing.resolvePrice(usdOnly, 'AU'), { currency: 'USD', amount: 1500 });
     assert.deepEqual(pricing.resolvePrice(audOnly, 'AU'), { currency: 'AUD', amount: 2300 });
-    assert.equal(pricing.resolvePrice(audOnly, 'US'), null, 'AUD is never shown outside Australia');
+    assert.deepEqual(pricing.resolvePrice(audOnly, ''), { currency: 'AUD', amount: 2300 });
+    assert.deepEqual(pricing.resolvePrice(audOnly, 'US', { audToUsdRate: 0.68 }), { currency: 'USD', amount: 1564 }, 'converts AUD to USD for non-AU geolocation');
+    assert.deepEqual(pricing.resolvePrice(audOnly, 'US'), { currency: 'AUD', amount: 2300 }, 'falls back to AUD when rate unavailable');
+    assert.deepEqual(pricing.resolvePrice(usdOnly, 'AU'), { currency: 'USD', amount: 1500 });
     assert.equal(pricing.resolvePrice({ usd: null, aud: null }, 'AU'), null);
     assert.equal(pricing.resolvePrice(undefined, 'AU'), null);
 });
@@ -142,25 +144,22 @@ test('formatPrice: currency code, thousands separators, cents only when present'
     assert.equal(pricing.formatPrice(null), '');
 });
 
-test('convertUsdToAud: the AUD box amount, rounded to the nearest dollar', () => {
-    assert.equal(pricing.convertUsdToAud('2200', 1.4261), 3137);
-    assert.equal(pricing.convertUsdToAud('1100', 1.4261), 1569);
-    assert.equal(pricing.convertUsdToAud('1,500', 1.5), 2250);
-    assert.equal(pricing.convertUsdToAud(1, 1.4261), 1);
-    assert.equal(pricing.convertUsdToAud(2, 1.4261), 3);
-    assert.equal(pricing.convertUsdToAud('1499.95', 1.4261), 2139, 'the USD price is rounded first (1500)');
-    for (const [usd, rate] of [['', 1.4], ['abc', 1.4], ['-5', 1.4], ['0.4', 1.4], ['100', 0], ['100', NaN], ['100', undefined],
+test('convertAudToUsd: the USD box amount for international visitors, rounded to the nearest dollar', () => {
+    assert.equal(pricing.convertAudToUsd('2300', 0.68, { decimals: 0 }), 1564);
+    assert.equal(pricing.convertAudToUsd('1000', 0.6812), 681);
+    assert.equal(pricing.convertAudToUsd('1,500', 0.7), 1050);
+    assert.equal(pricing.convertAudToUsd('1499.95', 0.6812), 1022, 'the AUD price is rounded first (1500)');
+    for (const [aud, rate] of [['', 0.68], ['abc', 0.68], ['-5', 0.68], ['0.4', 0.68], ['100', 0], ['100', NaN], ['100', undefined],
         ['1', 0.3], ['1000000', 1.4]]) {
-        assert.equal(pricing.convertUsdToAud(usd, rate), null, `${usd} at ${rate}`);
+        assert.equal(pricing.convertAudToUsd(aud, rate), null, `${aud} at ${rate}`);
     }
 });
 
-test('convertUsdToAud: token prices are converted to the cent (decimals: 2)', () => {
+test('convertAudToUsd: token prices are converted to the cent (decimals: 2)', () => {
     const cents = { decimals: 2 };
-    assert.equal(pricing.convertUsdToAud('1', 1.4261, cents), 1.43);
-    assert.equal(pricing.convertUsdToAud('0.99', 1.4261, cents), 1.41);
-    assert.equal(pricing.convertUsdToAud('2.50', 1.4261, cents), 3.57);
-    assert.equal(pricing.convertUsdToAud('0.01', 0.3, cents), null, 'less than a cent');
+    assert.equal(pricing.convertAudToUsd('1', 0.6812, cents), 0.68);
+    assert.equal(pricing.convertAudToUsd('2.50', 0.6812, cents), 1.70);
+    assert.equal(pricing.convertAudToUsd('0.01', 0.3, cents), null, 'less than a cent');
 });
 
 test('parseAmount: with decimals: 2 (token prices) amounts keep their cents', () => {
@@ -193,22 +192,25 @@ test('parseTokenQuantity: purchases must be a multiple of 10 (tokens are bought 
     for (const value of ['15', 25, '1,005', 9]) assert.ok(Number.isNaN(pricing.parseTokenQuantity(value, tens)), String(value));
 });
 
-test('tokenPricePart: a token costs USD $1 until the admin sets a USD price; AUD only when set', () => {
-    assert.deepEqual(pricing.DEFAULT_TOKEN_PRICE, { usd: 1, aud: null });
+test('tokenPricePart: a token costs AUD $1 by default until the admin sets an AUD price; USD converted when international', () => {
+    assert.deepEqual(pricing.DEFAULT_TOKEN_PRICE, { aud: 1, usd: null });
+    assert.deepEqual(pricing.CURRENCIES.map(c => c.key), ['aud', 'usd']);
     for (const prices of [undefined, null, {}, { tokens: {} }, pricing.cleanPrices({}).prices]) {
-        assert.deepEqual(pricing.tokenPricePart(prices), { usd: 1, aud: null }, JSON.stringify(prices));
+        assert.deepEqual(pricing.tokenPricePart(prices), { aud: 1, usd: null }, JSON.stringify(prices));
     }
-    assert.deepEqual(pricing.tokenPricePart({ tokens: { perToken: { usd: 2, aud: null } } }), { usd: 2, aud: null });
-    assert.deepEqual(pricing.tokenPricePart({ tokens: { perToken: { usd: null, aud: 2 } } }), { usd: 1, aud: 2 });
-    assert.deepEqual(pricing.tokenPricePart({ tokens: { perToken: { usd: 0.99, aud: 1.43 } } }), { usd: 0.99, aud: 1.43 }, 'cents kept');
+    assert.deepEqual(pricing.tokenPricePart({ tokens: { perToken: { aud: 2, usd: null } } }), { aud: 2, usd: null });
+    assert.deepEqual(pricing.tokenPricePart({ tokens: { perToken: { aud: null, usd: 0.7 } } }), { aud: 1, usd: 0.7 });
+    assert.deepEqual(pricing.tokenPricePart({ tokens: { perToken: { aud: 1.43, usd: 0.99 } } }), { aud: 1.43, usd: 0.99 }, 'cents kept');
 });
 
-test('tokenPrice: the visitor\'s token price with cents, by the same currency rule as services', () => {
-    const saved = { tokens: { perToken: { usd: 1, aud: 1.43 } } };
-    assert.deepEqual(pricing.tokenPrice(saved, 'AU'), { currency: 'AUD', amount: 1.43 });
-    assert.deepEqual(pricing.tokenPrice(saved, 'US'), { currency: 'USD', amount: 1 });
-    assert.deepEqual(pricing.tokenPrice({}, 'AU'), { currency: 'USD', amount: 1 }, 'no AUD price: Australians pay USD $1');
-    assert.deepEqual(pricing.tokenPrice({}, ''), { currency: 'USD', amount: 1 });
+test('tokenPrice: AUD default locally and converted to USD for international visitors', () => {
+    const saved = { tokens: { perToken: { aud: 1, usd: 0.68 } } };
+    assert.deepEqual(pricing.tokenPrice(saved, 'AU'), { currency: 'AUD', amount: 1 });
+    assert.deepEqual(pricing.tokenPrice(saved, ''), { currency: 'AUD', amount: 1 });
+    assert.deepEqual(pricing.tokenPrice(saved, 'US'), { currency: 'USD', amount: 0.68 });
+    assert.deepEqual(pricing.tokenPrice({}, 'AU'), { currency: 'AUD', amount: 1 }, 'no AUD saved: Australians pay default AUD $1');
+    assert.deepEqual(pricing.tokenPrice({}, ''), { currency: 'AUD', amount: 1 }, 'unknown country defaults to AUD $1');
+    assert.deepEqual(pricing.tokenPrice({}, 'US', { audToUsdRate: 0.68 }), { currency: 'USD', amount: 0.68 }, 'international converts AUD $1 to USD');
 });
 
 test('tokenTotal: price per token times the number of tokens, rounded to the cent', () => {

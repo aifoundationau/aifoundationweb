@@ -3,9 +3,9 @@
  * Shared by the browser (window.ServicePricing) and the server (require), so the admin panel, the service
  * cards and the API use the same service list, the same price validation and the same currency rule.
  *
- * Admins enter each price in USD and AUD (two separate boxes). Visitors in Australia see the AUD price,
- * or the USD price when the AUD box is blank. Everyone else always sees the USD price.
- * Service prices are whole dollars (decimals are rounded to the nearest dollar); token prices keep their cents.
+ * Admins enter each price in AUD first (and USD, auto-filled at today's rate or customized). AUD is the default
+ * currency for visitors in Australia or with unknown country; visitors geolocating from other countries see the
+ * converted USD price. Service prices are whole dollars; token prices keep their cents.
  * Token prices (Buy Tokens in the admin panel) follow the same rule, and the token box limits live here too.
  */
 (function (root) {
@@ -21,22 +21,23 @@
     ];
 
     // Token pricing: the price of one token, saved with the service prices and edited in the same form.
-    // A blank USD box means the default, USD $1 per token. Unlike service prices, token prices keep their cents (decimals: 2)
-    const DEFAULT_TOKEN_PRICE = { usd: 1, aud: null };
+    // A blank AUD box means the default, AUD $1 per token. Unlike service prices, token prices keep their cents (decimals: 2)
+    const DEFAULT_TOKEN_PRICE = { aud: 1, usd: null };
     const TOKENS = {
         id: 'tokens',
         name: 'Tokens',
         decimals: 2,
-        note: 'Price per token: USD $1 unless you enter another price. Token prices keep their cents (e.g. AUD 1.43). In Buy Tokens, people buy 10 at a time (10, 20, 30 and so on), with no upper limit.',
-        parts: [{ key: 'perToken', label: 'Price per token', placeholders: { usd: '1 (default)' } }]
+        note: 'Price per token: AUD $1 unless you enter another price. Token prices keep their cents (e.g. USD 0.68). In Buy Tokens, people buy 10 at a time (10, 20, 30 and so on), with no upper limit.',
+        parts: [{ key: 'perToken', label: 'Price per token', placeholders: { aud: '1 (default)' } }]
     };
 
     // Every card in Services & Pricing, in the order shown
     const PRICE_GROUPS = [...SERVICES, TOKENS];
 
+    // AUD is first (default currency)
     const CURRENCIES = [
-        { key: 'usd', code: 'USD', name: 'US dollars' },
-        { key: 'aud', code: 'AUD', name: 'Australian dollars' }
+        { key: 'aud', code: 'AUD', name: 'Australian dollars' },
+        { key: 'usd', code: 'USD', name: 'US dollars' }
     ];
 
     const MAX_AMOUNT = 1000000;
@@ -112,14 +113,34 @@
         return { prices, errors };
     }
 
-    // The price a visitor sees for one part of a service: AUD for visitors in Australia when an AUD price is set,
-    // otherwise USD. Returns { currency, amount }, or null when there is no price to show. decimals as in parseAmount
-    function resolvePrice(part, countryCode, { decimals = 0 } = {}) {
+    // The USD box's amount for an AUD price at an exchange rate (USD per 1 AUD), rounded to the nearest dollar, or to the
+    // cent with decimals: 2 (token prices). null when the AUD box isn't a price or the converted amount isn't a valid price
+    function convertAudToUsd(aud, rate, { decimals = 0 } = {}) {
+        const amount = parseAmount(aud, { decimals });
+        if (!Number.isFinite(amount) || !(rate > 0)) return null;
+        const usd = parseAmount(amount * rate, { decimals });
+        return Number.isFinite(usd) ? usd : null;
+    }
+
+    // The price a visitor sees for one part of a service: AUD by default (Australia or unknown country), or USD for
+    // visitors geolocating from other countries (using saved USD price or converting AUD -> USD via audToUsdRate).
+    // Returns { currency, amount }, or null when there is no price to show. decimals as in parseAmount
+    function resolvePrice(part, countryCode, { decimals = 0, audToUsdRate = null } = {}) {
         const usd = parseAmount(part ? part.usd : null, { decimals });
         const aud = parseAmount(part ? part.aud : null, { decimals });
-        if (String(countryCode || '').toUpperCase() === 'AU' && Number.isFinite(aud)) {
-            return { currency: 'AUD', amount: aud };
+        const normCountry = String(countryCode || '').trim().toUpperCase();
+        const isInternational = Boolean(normCountry) && normCountry !== 'AU';
+
+        if (isInternational) {
+            if (Number.isFinite(usd)) return { currency: 'USD', amount: usd };
+            if (Number.isFinite(aud) && audToUsdRate > 0) {
+                const converted = convertAudToUsd(aud, audToUsdRate, { decimals });
+                if (Number.isFinite(converted)) return { currency: 'USD', amount: converted };
+            }
+            return Number.isFinite(aud) ? { currency: 'AUD', amount: aud } : null;
         }
+
+        if (Number.isFinite(aud)) return { currency: 'AUD', amount: aud };
         return Number.isFinite(usd) ? { currency: 'USD', amount: usd } : null;
     }
 
@@ -134,8 +155,7 @@
         return `${price.currency} $${amount}`;
     }
 
-    // The AUD box's amount for a USD price at an exchange rate (AUD per USD), rounded to the nearest dollar, or to the
-    // cent with decimals: 2 (token prices). null when the USD box isn't a price or the converted amount isn't a valid price
+    // Compatibility helper: AUD amount for a USD price at AUD-per-USD rate
     function convertUsdToAud(usd, rate, { decimals = 0 } = {}) {
         const amount = parseAmount(usd, { decimals });
         if (!Number.isFinite(amount) || !(rate > 0)) return null;
@@ -159,18 +179,18 @@
         return valid ? quantity : NaN;
     }
 
-    // The token price in use ({ usd, aud }, with cents) from saved prices: the saved USD price, or the default USD $1 when
-    // that box is blank, and the saved AUD price (blank means visitors in Australia pay in USD too)
+    // The token price in use ({ aud, usd }, with cents) from saved prices: the saved AUD price, or the default AUD $1 when
+    // that box is blank, and the saved USD price (auto-converted when international if blank)
     function tokenPricePart(prices) {
         const saved = (prices && prices.tokens && prices.tokens.perToken) || {};
-        const usd = parseAmount(saved.usd, { decimals: TOKENS.decimals });
         const aud = parseAmount(saved.aud, { decimals: TOKENS.decimals });
-        return { usd: Number.isFinite(usd) ? usd : DEFAULT_TOKEN_PRICE.usd, aud: Number.isFinite(aud) ? aud : null };
+        const usd = parseAmount(saved.usd, { decimals: TOKENS.decimals });
+        return { aud: Number.isFinite(aud) ? aud : DEFAULT_TOKEN_PRICE.aud, usd: Number.isFinite(usd) ? usd : null };
     }
 
     // The price of one token for a visitor ({ currency, amount }, with cents), by the same currency rule as services
-    function tokenPrice(prices, countryCode) {
-        return resolvePrice(tokenPricePart(prices), countryCode, { decimals: TOKENS.decimals });
+    function tokenPrice(prices, countryCode, { audToUsdRate = null } = {}) {
+        return resolvePrice(tokenPricePart(prices), countryCode, { decimals: TOKENS.decimals, audToUsdRate });
     }
 
     // What a number of tokens costs at the price per token ({ currency, amount }), rounded to the cent
@@ -182,7 +202,7 @@
 
     const api = {
         SERVICES, TOKENS, PRICE_GROUPS, CURRENCIES, MAX_AMOUNT, TOKEN_LIMITS, MIN_CARD_PAYMENT, MAX_CARD_PAYMENT, DEFAULT_TOKEN_PRICE,
-        priceDecimals, parseAmount, cleanPrices, resolvePrice, formatPrice, convertUsdToAud, parseTokenQuantity,
+        priceDecimals, parseAmount, cleanPrices, resolvePrice, formatPrice, convertAudToUsd, convertUsdToAud, parseTokenQuantity,
         tokenPricePart, tokenPrice, tokenTotal
     };
     if (typeof module === 'object' && module.exports) module.exports = api;

@@ -67,6 +67,7 @@ test('GET /api/services/prices lists every service and is never cached', async (
     assert.deepEqual(Object.keys(body.prices), PRICE_GROUPS.map(s => s.id));
     assert.deepEqual(Object.keys(body.prices['ai-agent-hosting']), ['setup']);
     assert.deepEqual(Object.keys(body.prices.tokens), ['perToken']);
+    assert.ok('audToUsdRate' in body, 'audToUsdRate field is included');
     assert.ok(!('updatedBy' in body), 'the admin email is never public');
 });
 
@@ -158,6 +159,7 @@ test('token routes refuse callers without a valid sign-in, and the exchange rate
         ['GET', '/api/tokens/accounts'],
         ['GET', '/api/tokens/counts'],
         ['POST', '/api/tokens/grant', { uid: 'user123', tokens: 10, requestId: 'req-0001-abcd' }],
+        ['GET', '/api/exchange-rates/aud-usd'],
         ['GET', '/api/exchange-rates/usd-aud']
     ];
     for (const [method, urlPath, payload] of routes) {
