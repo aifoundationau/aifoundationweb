@@ -541,7 +541,11 @@ test('Contact Us shows Sign In to talk to David, opens chat directly, and connec
     assert.doesNotMatch(appJs, /mailto:support@aifoundation\.net\.au/i, 'app.js never opens mailto:support@aifoundation.net.au');
     assert.match(appJs, /tenantDisplayLabel/);
     assert.match(appJs, /Customer Enquiries/);
-    assert.match(appJs, /syncContactChatAuthState/);
+    assert.match(appJs, /function syncContactChatAuthState\s*\(/);
+    assert.match(appJs, /if \(targetId === 'section-david' && typeof syncContactChatAuthState === 'function'\)/);
+    assert.match(appJs, /signInPrompt\.hidden = true;\s*signInPrompt\.style\.display = 'none';\s*chatPanel\.hidden = false;/);
+    const firebaseClientJs = fs.readFileSync(path.join(root, 'public', 'firebase-client.js'), 'utf8');
+    assert.match(firebaseClientJs, /Active session detected:.*\r?\n\s*window\.dispatchEvent\(new CustomEvent\('firebaseAuthChanged'/);
     assert.match(appJs, /directToSuperAdmin:\s*true/);
     assert.match(serverJs, /isDirectToSuperAdmin/);
     assert.match(firebaseSvc, /Customer Enquiries/);

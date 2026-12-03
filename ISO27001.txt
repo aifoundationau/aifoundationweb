@@ -163,3 +163,8 @@ A.8.34 Protection during audit testing ........... NOT AFFECTED (no production a
             - Outer #superadminBriefCard (#superadminCardBody) and #superadminRawEditor default to hidden and
               reset collapsed on tab switch, dialog close, and brief submission in public/membership.js.
             Controls verified: A.8.25-8.28, A.8.29 (zero innerHTML preserved).
+2026-12-03  Contact Us session reuse fix verified:
+            - Fixed syncContactChatAuthState / syncContactUsChatView naming mismatch in public/app.js, synced
+              section-david navigation, and dispatched firebaseAuthChanged synchronously in public/firebase-client.js
+              so signed-in users open Chat with David directly without re-authenticating.
+            Controls verified: A.5.15, A.8.5, A.8.29.

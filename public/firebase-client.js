@@ -323,13 +323,23 @@ if (auth) {
   onAuthStateChanged(auth, async (user) => {
     if (user) {
       console.log("👤 [Firebase Auth] Active session detected:", user.email);
-      await syncUserProfile(user);
+      window.dispatchEvent(new CustomEvent('firebaseAuthChanged', {
+        detail: { user, isAuthenticated: true }
+      }));
+      const synced = await syncUserProfile(user);
+      if (synced && synced.role && synced.role !== 'supporter') {
+        user.role = synced.role;
+        user.isSuperAdmin = Boolean(synced.isSuperAdmin);
+        window.dispatchEvent(new CustomEvent('firebaseAuthChanged', {
+          detail: { user, isAuthenticated: true }
+        }));
+      }
     } else {
       console.log("👤 [Firebase Auth] No active user session.");
+      window.dispatchEvent(new CustomEvent('firebaseAuthChanged', {
+        detail: { user: null, isAuthenticated: false }
+      }));
     }
-    window.dispatchEvent(new CustomEvent('firebaseAuthChanged', { 
-      detail: { user: user || null, isAuthenticated: Boolean(user) } 
-    }));
   });
 }
 

@@ -103,3 +103,5 @@ R5 Cross-user data exposure ............ Mitigated: per-uid storage, server-writ
 2026-12-03  UI collapse hardening evaluated:
             - Outer All SuperAdmin Updates & AI Brief card and composer start collapsed by default with only
               the heading/preview visible until expanded (no AI logic changed).
+2026-12-03  Contact Us auth session reuse evaluated:
+            - NOT AFFECTED (pure client auth UI state sync between Google Sign-In and Contact Us chat panel).

@@ -1040,7 +1040,10 @@ const postObserver = new IntersectionObserver((entries) => {
     }
 
 
+    let activeAuthenticatedUser = null;
+
     function renderAuthUser(user) {
+        activeAuthenticatedUser = user || null;
         if (user) {
             if (googleSignInBtn) googleSignInBtn.style.display = 'none';
             if (userMenuWrapper) userMenuWrapper.style.display = 'inline-flex';
@@ -1101,7 +1104,7 @@ const postObserver = new IntersectionObserver((entries) => {
                 adminMenuSection.style.display = (isAdmin || isSuper) ? 'block' : 'none';
             }
             if (typeof syncContactChatAuthState === 'function') {
-                syncContactChatAuthState();
+                syncContactChatAuthState(user);
             }
 
             if (isAdmin || isSuper) {
@@ -1178,7 +1181,7 @@ const postObserver = new IntersectionObserver((entries) => {
             document.cookie = "userAuth=; max-age=0; path=/";
             document.cookie = "userAuth=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
             if (typeof syncContactChatAuthState === 'function') {
-                syncContactChatAuthState();
+                syncContactChatAuthState(null);
             }
         }
     }
@@ -3800,6 +3803,9 @@ const postObserver = new IntersectionObserver((entries) => {
     }
 
     function activateSection(targetId) {
+        if (targetId === 'section-david' && typeof syncContactChatAuthState === 'function') {
+            syncContactChatAuthState();
+        }
         if (targetId === 'section-messages') {
             const currentUser = window.firebaseService?.getCurrentUser?.();
             if (!checkIsSuperAdmin(currentUser)) return;
@@ -3822,6 +3828,9 @@ const postObserver = new IntersectionObserver((entries) => {
             targetSection.style.display = (targetId === 'section-overview' || targetId === 'section-projects' || targetId === 'section-services' || targetId === 'section-services2' || targetId === 'section-apps' || targetId === 'section-david' || targetId === 'section-messages') ? 'flex' : 'block';
         }
 
+        if (targetId === 'section-david' && typeof syncContactChatAuthState === 'function') {
+            syncContactChatAuthState();
+        }
         if (targetId === 'section-messages') {
             const coreBox = document.getElementById('messageBoxCoreContainer');
             const pageMount = document.getElementById('sectionMessagesMount');
@@ -3922,7 +3931,7 @@ const postObserver = new IntersectionObserver((entries) => {
     }
 
     function focusContactUsPrimaryControl() {
-        const currentUser = window.firebaseService?.getCurrentUser?.();
+        const currentUser = window.firebaseService?.getCurrentUser?.() || activeAuthenticatedUser;
         if (!currentUser) {
             document.getElementById('contactGoogleSignInBtn')?.focus();
             return;
@@ -3933,7 +3942,7 @@ const postObserver = new IntersectionObserver((entries) => {
     async function loadContactChatMessages(isBackgroundPoll = false) {
         const feedList = document.getElementById('contactChatFeedList');
         const messagesBox = document.getElementById('contactChatMessagesContainer');
-        const currentUser = window.firebaseService?.getCurrentUser?.();
+        const currentUser = window.firebaseService?.getCurrentUser?.() || activeAuthenticatedUser;
         if (!feedList || !currentUser) return;
 
         try {
@@ -3992,17 +4001,21 @@ const postObserver = new IntersectionObserver((entries) => {
         }
     }
 
-    function syncContactUsChatView() {
+    function syncContactChatAuthState(userOverride) {
         const signInPrompt = document.getElementById('contactSignInPrompt');
         const chatPanel = document.getElementById('contactChatPanel');
         const userLabel = document.getElementById('contactChatUserLabel');
         const chatInput = document.getElementById('contactChatInput');
         if (!signInPrompt || !chatPanel) return;
 
-        const currentUser = window.firebaseService?.getCurrentUser?.();
-        if (!currentUser) {
+        const currentUser = userOverride !== undefined
+            ? userOverride
+            : (window.firebaseService?.getCurrentUser?.() || activeAuthenticatedUser);
+        if (!currentUser || !currentUser.uid) {
             signInPrompt.hidden = false;
+            signInPrompt.style.display = '';
             chatPanel.hidden = true;
+            chatPanel.style.display = 'none';
             if (contactChatPollTimer) {
                 clearInterval(contactChatPollTimer);
                 contactChatPollTimer = null;
@@ -4011,7 +4024,9 @@ const postObserver = new IntersectionObserver((entries) => {
         }
 
         signInPrompt.hidden = true;
+        signInPrompt.style.display = 'none';
         chatPanel.hidden = false;
+        chatPanel.style.display = '';
         if (userLabel) {
             userLabel.textContent = currentUser.displayName || currentUser.email || 'Signed in';
         }
@@ -4030,6 +4045,8 @@ const postObserver = new IntersectionObserver((entries) => {
             }, 5000);
         }
     }
+    const syncContactUsChatView = syncContactChatAuthState;
+    window.syncContactChatAuthState = syncContactChatAuthState;
 
     function navigateToContactForm(prefillText = '') {
         activateSection('section-david');
@@ -4088,9 +4105,9 @@ const postObserver = new IntersectionObserver((entries) => {
 
     document.getElementById('contactChatForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const currentUser = window.firebaseService?.getCurrentUser?.();
+        const currentUser = window.firebaseService?.getCurrentUser?.() || activeAuthenticatedUser;
         if (!currentUser) {
-            syncContactUsChatView();
+            syncContactChatAuthState(null);
             return;
         }
 
@@ -4147,7 +4164,9 @@ const postObserver = new IntersectionObserver((entries) => {
         }
     });
 
-    syncContactUsChatView();
+    syncContactChatAuthState();
+    window.addEventListener('firebaseAuthChanged', (e) => syncContactChatAuthState(e.detail ? e.detail.user : undefined));
+    window.addEventListener('firebaseServiceReady', () => syncContactChatAuthState());
 
     // Return URLs from Stripe Checkout (tokens and the paid AI services)
     const urlParams = new URLSearchParams(window.location.search);
