@@ -100,3 +100,6 @@ R5 Cross-user data exposure ............ Mitigated: per-uid storage, server-writ
             - Added derived/explicit shortTitle for collapsed SuperAdmin Updates & AI Brief accordion items.
             Controls affected: A.4, A.5, A.6, A.7, A.8, A.9, A.10.
             Verification: tests/members-hub.test.js AI & deterministic matcher tests + npm test.
+2026-12-03  UI collapse hardening evaluated:
+            - Outer All SuperAdmin Updates & AI Brief card and composer start collapsed by default with only
+              the heading/preview visible until expanded (no AI logic changed).

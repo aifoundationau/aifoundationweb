@@ -144,6 +144,9 @@ test('membership config is public and the Members Hub UI has access code, notes,
             assert.match(html, new RegExp(`data-agent-id="${id}"`), `${page}: ${id}`);
         }
         assert.match(html, /All SuperAdmin Updates &amp; AI Brief/, `${page}: collapsed SuperAdmin heading`);
+        assert.match(html, /id="superadminCardToggleBtn"[^>]*aria-expanded="false"/, `${page}: outer SuperAdmin toggle starts collapsed`);
+        assert.match(html, /<div class="members-sa-card-body" id="superadminCardBody" hidden>/, `${page}: SuperAdmin brief body hidden on load`);
+        assert.match(html, /<div id="superadminRawEditor"[^>]*hidden>/, `${page}: SuperAdmin editor hidden on load`);
         assert.match(html, /Updates &amp; AI Brief/, `${page}: member Updates & AI Brief box`);
         assert.match(html, /university students and staff/i, `${page}: access code audience stated`);
         const dialog = html.slice(html.indexOf('<dialog id="membersChatDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="membersChatDialog"')));
@@ -152,6 +155,9 @@ test('membership config is public and the Members Hub UI has access code, notes,
     const clientJs = fs.readFileSync(path.join(root, 'public', 'membership.js'), 'utf8');
     assert.match(clientJs, /superadmin-brief-toggle-btn/);
     assert.match(clientJs, /setAttribute\('aria-expanded',\s*'false'\)/);
+    assert.match(clientJs, /setSuperAdminCardOpen\(false\)/);
+    assert.match(clientJs, /show\(els\.saEditorWrap,\s*isSuperAdminUserFlag\)/);
+    assert.doesNotMatch(clientJs, /show\(els\.saRawEditor,\s*isSuperAdminUserFlag\)/);
     assert.match(clientJs, /match-message-yes-btn/);
     assert.match(clientJs, /Do you wish to message/);
 });

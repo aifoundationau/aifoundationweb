@@ -14,7 +14,11 @@
         chatTelegram: $('membersChatTelegramLink'), search: $('membersChatSearch'), searchCount: $('membersChatSearchCount'),
         tabTopics: $('membersTabTopicsBtn'), tabNotes: $('membersTabNotesBtn'), tabCalendar: $('membersTabCalendarBtn'), tabRbac: $('membersTabRbacBtn'),
         panelTopics: $('membersPanelTopics'), panelNotes: $('membersPanelNotes'), panelCalendar: $('membersPanelCalendar'), panelRbac: $('membersPanelRbac'),
-        saRawEditor: $('superadminRawEditor'), saTitleInput: $('superadminBriefTitleInput'),
+        saCard: $('superadminBriefCard'), saCardToggle: $('superadminCardToggleBtn'),
+        saCardChevron: $('superadminCardChevron'), saCardPreview: $('superadminCollapsedPreview'),
+        saCardBody: $('superadminCardBody'), saEditorWrap: $('superadminEditorWrap'),
+        saEditorToggle: $('superadminEditorToggleBtn'), saRawEditor: $('superadminRawEditor'),
+        saTitleInput: $('superadminBriefTitleInput'),
         saRawInput: $('superadminRawNotesInput'), saSortBtn: $('superadminSortBriefBtn'),
         saBriefDisplay: $('superadminBriefDisplay'), saBriefMeta: $('superadminBriefMeta'),
         personalInput: $('personalRawNotesInput'), personalSaveBtn: $('personalSaveNotesBtn'), personalSortBtn: $('personalSortBriefBtn'),
@@ -45,6 +49,7 @@
     let appointments = [];
     let directMessages = [];
     let rbacData = { users: [], auditLogs: [] };
+    let latestSaBriefCount = 0;
     let latestSimilarMatches = [];
     const dismissedMatchUids = new Set();
     let calCursor = new Date();
@@ -83,6 +88,26 @@
         try { await fn(); } finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
     }
 
+    function setSuperAdminEditorOpen(open) {
+        const allow = Boolean(open && isSuperAdminUserFlag);
+        show(els.saRawEditor, allow);
+        if (els.saEditorToggle) els.saEditorToggle.setAttribute('aria-expanded', String(allow));
+    }
+
+    function setSuperAdminCardOpen(open) {
+        const nextOpen = Boolean(open);
+        show(els.saCardBody, nextOpen);
+        if (els.saCard) els.saCard.classList.toggle('is-collapsed', !nextOpen);
+        if (els.saCardToggle) els.saCardToggle.setAttribute('aria-expanded', String(nextOpen));
+        if (els.saCardChevron) els.saCardChevron.className = nextOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+        if (els.saBriefMeta) {
+            els.saBriefMeta.textContent = nextOpen
+                ? 'Collapse'
+                : (latestSaBriefCount ? `${latestSaBriefCount} brief${latestSaBriefCount === 1 ? '' : 's'} · Expand` : 'Expand');
+        }
+        if (!nextOpen) setSuperAdminEditorOpen(false);
+    }
+
     function render() {
         const signedIn = Boolean(currentUser());
         const member = Boolean(status && status.isMember);
@@ -107,7 +132,8 @@
         if (els.chatTelegram && member && status.telegramUrl) els.chatTelegram.href = status.telegramUrl;
         show(els.manage, Boolean(status && status.status !== 'none' && !complimentary && !accessGrant));
         show(els.tabRbac, isSuperAdminUserFlag);
-        show(els.saRawEditor, isSuperAdminUserFlag);
+        show(els.saEditorWrap, isSuperAdminUserFlag);
+        if (!isSuperAdminUserFlag) setSuperAdminEditorOpen(false);
 
         if (complimentary) {
             els.state.textContent = 'Complimentary SuperAdmin membership · no charge';
@@ -351,7 +377,7 @@
             show(panel, on);
         });
         setMsg(els.chatMsg, '');
-        if (tabId === 'notes') loadNotesAndBriefs();
+        if (tabId === 'notes') { setSuperAdminCardOpen(false); loadNotesAndBriefs(); }
         if (tabId === 'calendar') loadCalendarAndDirectory();
         if (tabId === 'rbac' && isSuperAdminUserFlag) loadRbacUsers();
     }
@@ -612,18 +638,26 @@
         show(els.personalSimilar, true);
     }
 
+    if (els.saCardToggle) {
+        els.saCardToggle.addEventListener('click', () => setSuperAdminCardOpen(Boolean(els.saCardBody && els.saCardBody.hidden)));
+    }
+    if (els.saEditorToggle) {
+        els.saEditorToggle.addEventListener('click', () => setSuperAdminEditorOpen(Boolean(els.saRawEditor && els.saRawEditor.hidden)));
+    }
+
     async function loadNotesAndBriefs() {
         try {
             const data = await api('/api/members-hub/notes');
             const sa = data.superadminBrief || {};
             const briefsList = Array.isArray(data.superadminBriefs) ? data.superadminBriefs : [];
-            if (els.saRawInput && typeof sa.rawNotes === 'string') els.saRawInput.value = sa.rawNotes;
+            latestSaBriefCount = briefsList.length || (sa.sortedBrief ? 1 : 0);
             renderSuperAdminBriefs(briefsList, sa);
-            if (els.saBriefMeta) {
-                els.saBriefMeta.textContent = briefsList.length
-                    ? `${briefsList.length} brief${briefsList.length === 1 ? '' : 's'} · click a title to expand`
-                    : (sa.updatedAt ? `Updated ${formatDate(sa.updatedAt)} · ${sa.modelUsed || 'AI sorted'}` : 'AI-organised community brief');
+            if (els.saCardPreview) {
+                const topTitle = (briefsList[0] && briefsList[0].shortTitle) || sa.shortTitle || '';
+                els.saCardPreview.textContent = topTitle || 'No updates yet · click to expand';
             }
+            if (!els.saCardBody || els.saCardBody.hidden) setSuperAdminCardOpen(false);
+            else if (els.saBriefMeta) els.saBriefMeta.textContent = 'Collapse';
 
             const p = data.personalBox || {};
             if (els.personalInput && typeof p.rawNotes === 'string') els.personalInput.value = p.rawNotes;
@@ -650,6 +684,8 @@
                 const res = await api('/api/members-hub/superadmin-brief', { method: 'POST', body: JSON.stringify(payload) });
                 if (els.saTitleInput) els.saTitleInput.value = '';
                 if (els.saRawInput) els.saRawInput.value = '';
+                setSuperAdminEditorOpen(false);
+                setSuperAdminCardOpen(false);
                 await loadNotesAndBriefs();
                 setMsg(els.chatMsg, res.hadSecrets ? 'AI Brief updated (sensitive tokens were automatically scrubbed).' : 'SuperAdmin AI Brief added (collapsed for members).');
             } catch (e) { setMsg(els.chatMsg, e.message, true); }
@@ -1089,7 +1125,7 @@
             if (activeHubTab === 'calendar') loadDirectMessages();
         }, 10000);
     });
-    els.dialog.addEventListener('close', () => { clearInterval(pollTimer); pollTimer = null; });
+    els.dialog.addEventListener('close', () => { clearInterval(pollTimer); pollTimer = null; setSuperAdminCardOpen(false); });
 
     els.form.addEventListener('submit', (e) => {
         e.preventDefault();

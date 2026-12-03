@@ -8350,6 +8350,19 @@ body.dark-mode .members-chat-link, [data-theme="dark"] .members-chat-link { colo
 }
 .members-match-summary { margin: 0; font-size: 0.88rem; line-height: 1.45; overflow-wrap: anywhere; }
 .members-match-question { margin: 0; font-size: 0.84rem; font-weight: 600; color: var(--primary); }
+.members-hub-card.is-collapsed { padding: 10px 14px; }
+.members-sa-card-toggle {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 4px 2px; min-height: 44px;
+  border: 0; background: transparent; color: var(--text-main); font: inherit; text-align: left; cursor: pointer;
+}
+.members-sa-card-toggle:hover { opacity: 0.9; }
+.members-sa-card-heading-wrap { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.members-sa-card-heading { font-size: 1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.members-sa-card-preview { font-size: 0.82rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.members-sa-card-body { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid rgba(100, 116, 139, 0.2); }
+.members-sa-card-body[hidden] { display: none; }
+.members-sa-editor-box { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.members-sa-editor-box[hidden] { display: none; }
 body.dark-mode .membership-access-badge, [data-theme="dark"] .membership-access-badge { color: #6ee7b7; background: rgba(16, 185, 129, 0.2); }
 body.dark-mode .members-sa-expand-hint, [data-theme="dark"] .members-sa-expand-hint,
 body.dark-mode .members-similar-heading, [data-theme="dark"] .members-similar-heading,

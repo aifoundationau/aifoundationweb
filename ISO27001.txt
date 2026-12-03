@@ -159,3 +159,7 @@ A.8.34 Protection during audit testing ........... NOT AFFECTED (no production a
               candidate IDs (C1..C8) and redacted excerpts, asking consent before initiating direct messaging.
             Controls updated: A.5.34, A.8.10, A.8.11, A.8.25-8.28, A.8.29. Tests: tests/members-hub.test.js
             and tests/server-routes.test.js updated.
+2026-12-03  UI collapse hardening verified:
+            - Outer #superadminBriefCard (#superadminCardBody) and #superadminRawEditor default to hidden and
+              reset collapsed on tab switch, dialog close, and brief submission in public/membership.js.
+            Controls verified: A.8.25-8.28, A.8.29 (zero innerHTML preserved).
