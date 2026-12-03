@@ -104,7 +104,8 @@ test('membership and members chat routes need a sign-in (deleting needs an admin
         ['POST', '/api/membership/portal'], ['GET', '/api/members-chat?topic=jobs'], ['POST', '/api/members-chat'],
         ['DELETE', '/api/members-chat/msg_1794960000000_abcdefgh'],
         ['POST', '/api/membership/redeem-access-code'], ['GET', '/api/members-hub/notes'],
-        ['POST', '/api/members-hub/superadmin-brief'], ['POST', '/api/members-hub/personal-notes'],
+        ['POST', '/api/members-hub/superadmin-brief'], ['DELETE', '/api/members-hub/superadmin-brief/brief_1794960000000_abcdef'],
+        ['POST', '/api/members-hub/personal-notes'],
         ['GET', '/api/members-hub/directory'], ['GET', '/api/members-hub/appointments'], ['POST', '/api/members-hub/appointments'],
         ['POST', '/api/members-hub/messages'], ['GET', '/api/rbac/users'], ['POST', '/api/rbac/role']
     ]) {
@@ -139,13 +140,20 @@ test('membership config is public and the Members Hub UI has access code, notes,
     assert.equal(typeof (await res.json()).accessCodeEnabled, 'boolean');
     for (const page of ['index.html', 'projects.html']) {
         const html = fs.readFileSync(path.join(root, 'public', page), 'utf8');
-        for (const id of ['membership-access-code-input', 'membership-code-google-btn', 'members-tab-notes', 'members-tab-calendar', 'members-tab-rbac']) {
+        for (const id of ['membership-access-code-input', 'membership-code-google-btn', 'members-tab-notes', 'members-tab-calendar', 'members-tab-rbac', 'personal-similar-projects', 'superadmin-brief-title-input']) {
             assert.match(html, new RegExp(`data-agent-id="${id}"`), `${page}: ${id}`);
         }
+        assert.match(html, /All SuperAdmin Updates &amp; AI Brief/, `${page}: collapsed SuperAdmin heading`);
+        assert.match(html, /Updates &amp; AI Brief/, `${page}: member Updates & AI Brief box`);
         assert.match(html, /university students and staff/i, `${page}: access code audience stated`);
         const dialog = html.slice(html.indexOf('<dialog id="membersChatDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="membersChatDialog"')));
         assert.doesNotMatch(dialog, /type="file"/, `${page}: no file uploads in the Members Hub`);
     }
+    const clientJs = fs.readFileSync(path.join(root, 'public', 'membership.js'), 'utf8');
+    assert.match(clientJs, /superadmin-brief-toggle-btn/);
+    assert.match(clientJs, /setAttribute\('aria-expanded',\s*'false'\)/);
+    assert.match(clientJs, /match-message-yes-btn/);
+    assert.match(clientJs, /Do you wish to message/);
 });
 
 test('extracting metadata needs an admin sign-in', async () => {

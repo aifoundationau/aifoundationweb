@@ -1007,6 +1007,12 @@ app.post('/api/members-hub/superadmin-brief', requireSuperAdmin, async (req, res
     } catch (e) { sendMembershipError(res, e, 'SuperAdmin brief', 'Could not save the AI brief.'); }
 });
 
+app.delete('/api/members-hub/superadmin-brief/:id', requireSuperAdmin, async (req, res) => {
+    try {
+        res.json(await membership.deleteSuperAdminBrief(req.user, req.params.id, req.body));
+    } catch (e) { sendMembershipError(res, e, 'SuperAdmin brief delete', 'Could not delete the AI brief.'); }
+});
+
 app.post('/api/members-hub/personal-notes', requireAuth, async (req, res) => {
     try {
         res.json(await membership.savePersonalBox(req.user, req.body));

@@ -7,11 +7,13 @@ Format: plain-text ASCII. Status values: MEETS CRITERIA | NOT AFFECTED (with jus
 ==========================================================================================
 1. AI SYSTEM INVENTORY (Annex A.4 Resources / A.6 Life cycle)
 ==========================================================================================
-AI-1  Members Hub note sorter (membership.js sortNotesIntoBrief)
-      Purpose: organise SuperAdmin random notes into a community brief, and each member's private
-      Personal Information Box notes into a personal brief.
-      Provider/SDK: @google/genai interactions API; model env GEMINI_MODEL, default gemini-3.5-flash-lite.
-      Fallback: deterministicSortBrief (rule-based, no AI) - modelUsed: 'deterministic-fallback'.
+AI-1  Members Hub note sorter & project matcher (membership.js sortNotesIntoBrief, findSimilarMemberProjects)
+      Purpose: organise SuperAdmin random notes into collapsible community briefs (shortTitle + sortedBrief),
+      organise each active member's Updates & AI Brief box, summarise similar projects of other active members,
+      and prompt whether the user wants to message them.
+      Provider/SDK: @google/genai interactions API; model env GEMINI_MODEL, default gemini-3.5-flash-lite
+      (compatible with Gemini 3.5 Flash-Lite, Claude Haiku 4.5, gpt-6-luna via model-agnostic plain-text/JSON).
+      Fallback: deterministicSortBrief + keyword-overlap matching (modelUsed: 'deterministic-fallback').
 AI-2  Paid advisory workflows (strategy-plan.js, regional-edu-plan.js, tool-governance-plan.js,
       managed-agent-plan.js, advisory-workflow-engine.js)
       Purpose: 6-question advisory intake producing TXT plans; strictly advisory-only, zero access to client
@@ -30,7 +32,7 @@ AI-4  Message Box (message-box.js) - NOT an AI system; AI assistant logs are exc
                                           AI_SKILLS_ENABLED kill switch).
 8  Operation ........................... MEETS CRITERIA - Section 3 controls.
 9  Performance evaluation .............. MEETS CRITERIA - tests/members-hub.test.js verifies AI path and
-                                          fallback; npm test 148/148 passed 2026-12-03.
+                                          fallback; npm test 151/151 passed 2026-12-03.
 10 Improvement ......................... MEETS CRITERIA - nextinstructions.txt backlog reviewed each session.
 
 ==========================================================================================
@@ -48,18 +50,20 @@ A.5  Impact assessment ................ MEETS CRITERIA
      decisions affecting rights, access or payments. Membership access is decided by Stripe status or the
      access code, never by AI.
 A.6  AI system life cycle ............. MEETS CRITERIA
-     Evidence: AI output is stripped of HTML/markdown (stripHtmlAndMarkdown) and capped at 6000 chars;
-     rendered via DOM text nodes (zero innerHTML in public/membership.js).
+     Evidence: AI brief output is stripped of HTML/markdown (stripHtmlAndMarkdown) and capped at 6000 chars;
+     similar-project AI output is parsed from strict JSON via AiProjectMatchesSchema (C1..C8, max 320 chars)
+     and rendered via DOM text nodes (zero innerHTML in public/membership.js).
 A.7  Data for AI systems .............. MEETS CRITERIA
      Evidence: redactSecrets() removes API keys, Stripe keys, webhook secrets, JWTs, PEM keys and labelled
-     passwords before text is sent to Gemini or stored; no documents/files are accepted (rejectUploads).
-     Personal Information Box data is per-user (aifoundation_member_notes/{uid}) and never used to train.
+     passwords before text is sent to Gemini or stored; peer matching sends opaque candidate IDs (C1..C8) and
+     non-PII excerpts only (no member emails or UIDs sent to Gemini); no uploads accepted (rejectUploads).
+     User updates are keyed per UID (aifoundation_member_notes/{uid}) and never used to train.
 A.8  Information for interested parties  MEETS CRITERIA
-     Evidence: UI and API report modelUsed (model name or 'deterministic-fallback') with each brief, so
-     users know whether AI produced it; public/privacy.html describes processing.
+     Evidence: UI and API report modelUsed (model name or 'deterministic-fallback') with each brief, and the
+     similarity card explicitly presents a summary + "Do you wish to message <Name> about their project?".
 A.9  Use of AI systems ................ MEETS CRITERIA
-     Evidence: human in the loop - users choose "sort with AI" (sortWithAi flag) and can edit or clear
-     (clear requires { confirmDelete: true }); advisory plans reviewed by SuperAdmin before final delivery.
+     Evidence: human in the loop - users choose "Sort Updates into AI Brief" (sortWithAi flag), can edit or
+     clear (requires { confirmDelete: true }), and must click "Yes, message <Name>" before messaging opens.
 A.10 Third-party relationships ........ MEETS CRITERIA
      Evidence: single AI supplier (Google Gemini via @google/genai); kill switch AI_SKILLS_ENABLED=false;
      works without the supplier through the deterministic fallback. Model-agnostic prompts (plain text in,
@@ -90,3 +94,9 @@ R5 Cross-user data exposure ............ Mitigated: per-uid storage, server-writ
             using @google/genai with gemini-3.5-flash-lite default and deterministic fallback.
             Controls affected: A.2, A.3, A.5, A.6, A.7, A.8, A.9, A.10.
             Verification: tests/members-hub.test.js "AI brief" tests (injected client + fallback) passed.
+2026-12-03  Members Hub Notes & AI Brief enhancement evaluated:
+            - Added cross-member similar-project detection & AI summarizer (AiProjectMatchesSchema) with
+              opaque C1..C8 prompts, secret redaction, deterministic fallback, and consent-gated messaging UI.
+            - Added derived/explicit shortTitle for collapsed SuperAdmin Updates & AI Brief accordion items.
+            Controls affected: A.4, A.5, A.6, A.7, A.8, A.9, A.10.
+            Verification: tests/members-hub.test.js AI & deterministic matcher tests + npm test.

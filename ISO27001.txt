@@ -12,8 +12,8 @@ Format: plain-text ASCII. Status values: MEETS CRITERIA | NOT AFFECTED (with jus
 - auth-middleware.js         attachUser / requireAuth / requireAdmin (Firebase ID token verification)
 - firebase-service.js        Firebase Admin/REST access, syncUser, SuperAdmin lists, role cache
 - rbac.js                    SuperAdmin role management + aifoundation_rbac_audit
-- membership.js              Stripe annual membership, SPECIAL_ACCESS_CODE, Members Chat, AI brief,
-                             Personal Information Box, calendar appointments, URL-only messaging
+- membership.js              Stripe annual membership, SPECIAL_ACCESS_CODE, Members Chat, collapsible
+                             SuperAdmin AI briefs, Updates & AI Brief with project matching, calendar, URL messaging
 - message-box.js             Unified multi-database SuperAdmin Message Box
 - metadata-extractor.js      Link metadata fetcher with SSRF blocking
 - strategy-plan.js, regional-edu-plan.js, tool-governance-plan.js, managed-agent-plan.js,
@@ -75,8 +75,9 @@ A.5.32 Intellectual property ..................... MEETS CRITERIA (licence.txt, 
 A.5.33 Protection of records ..................... MEETS CRITERIA
        Evidence: 7-year retention fields on chat_interactions; RBAC audit is server-write-only.
 A.5.34 Privacy and protection of PII ............. MEETS CRITERIA
-       Evidence: member directory returns uid/displayName/roleLabel only (no emails); members chat never
-       returns authorUid; member messages never return senderUid; tenant tags hidden from supporters.
+       Evidence: member directory and similarProjects matching return uid/displayName/roleLabel/projectSummary
+       only (no emails, no raw notes); LLM matching sends opaque IDs (C1..C8); members chat never returns
+       authorUid; member messages never return senderUid; tenant tags hidden from supporters.
 A.5.37 Documented operating procedures ........... MEETS CRITERIA (data-contracts.md, .env.example)
 
 ==========================================================================================
@@ -115,8 +116,8 @@ A.8.7  Protection against malware ................ MEETS CRITERIA
 A.8.8  Technical vulnerabilities ................. MEETS CRITERIA (npm dependencies kept updated; nextinstructions.txt)
 A.8.9  Configuration management .................. MEETS CRITERIA (.env.example documents every variable, no values)
 A.8.10 Information deletion ...................... MEETS CRITERIA
-       Evidence: every delete requires { confirmDelete: true } (clearPersonalBox, deleteAppointment,
-       deleteMemberMessage, members chat delete) plus a 2-step confirm button in the UI.
+       Evidence: every delete requires { confirmDelete: true } (deleteSuperAdminBrief, clearPersonalBox,
+       deleteAppointment, deleteMemberMessage, members chat delete) plus a 2-step confirm button in the UI.
 A.8.11 Data masking .............................. MEETS CRITERIA
        Evidence: redactSecrets() in membership.js and strategy-plan.js replaces API keys, Stripe keys,
        webhook secrets, JWTs, PEM keys and labelled passwords with [REDACTED_SECRET] before AI or storage.
@@ -135,7 +136,7 @@ A.8.25-8.28 Secure development & coding .......... MEETS CRITERIA
        Evidence: Zod .strict() schemas on all inputs; zero innerHTML in public/membership.js (asserted by
        tests); links rendered with rel="noopener noreferrer".
 A.8.29 Security testing .......................... MEETS CRITERIA
-       Evidence: npm test (node:test) - 148/148 passed on 2026-12-03; firestore rules emulator suite
+       Evidence: npm test (node:test) - 151/151 passed on 2026-12-03; firestore rules emulator suite
        157/157 passed.
 A.8.31 Separation of environments ................ MEETS CRITERIA (local dev port 3004 vs Vercel production; Stripe test/live keys)
 A.8.32 Change management ......................... MEETS CRITERIA (Git commits to main after full test pass)
@@ -151,3 +152,10 @@ A.8.34 Protection during audit testing ........... NOT AFFECTED (no production a
             messaging (no document uploads), SuperAdmin RBAC role powers with audit trail.
             Controls affected: A.5.15, A.5.16, A.5.17, A.5.18, A.5.34, A.8.2, A.8.3, A.8.6, A.8.7, A.8.10,
             A.8.11, A.8.23, A.8.24, A.8.29. Tests: tests/members-hub.test.js (11 tests) added.
+2026-12-03  Members Hub Notes & AI Brief enhancement evaluated:
+            - All SuperAdmin Updates & AI Brief items collapsed on start showing shortTitle only until expanded;
+              DELETE /api/members-hub/superadmin-brief/:id gated on SuperAdmin + confirmDelete.
+            - Member Updates & AI Brief cross-project matcher summarizes similar peer projects using opaque
+              candidate IDs (C1..C8) and redacted excerpts, asking consent before initiating direct messaging.
+            Controls updated: A.5.34, A.8.10, A.8.11, A.8.25-8.28, A.8.29. Tests: tests/members-hub.test.js
+            and tests/server-routes.test.js updated.

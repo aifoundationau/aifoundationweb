@@ -120,6 +120,84 @@ test('Personal Information Box: private per user, members only, clearing needs c
     assert.equal(firebase.cols.get(NOTES_COLLECTION).has(student.uid), false);
 });
 
+test('SuperAdmin briefs: shortTitle derived or explicit, multiple briefs listed newest first, delete needs confirmDelete', async () => {
+    const { svc, firebase, advance } = service();
+    await withMembers(svc);
+    const b1 = await svc.saveSuperAdminBrief(superadmin, { rawNotes: 'Cambodia AI Summit kicks off in Phnom Penh\nhttps://aifoundation.net.au' });
+    assert.equal(b1.superadminBrief.shortTitle, 'Cambodia AI Summit kicks off in Phnom Penh');
+    advance(5000);
+    const b2 = await svc.saveSuperAdminBrief(superadmin, { title: 'ASEAN Grant Call', rawNotes: 'Long details about university AI grants closing in January.' });
+    assert.equal(b2.superadminBrief.shortTitle, 'ASEAN Grant Call');
+
+    const memberView = await svc.getNotesAndBriefs(student);
+    assert.equal(memberView.superadminBriefs.length, 2);
+    assert.equal(memberView.superadminBriefs[0].shortTitle, 'ASEAN Grant Call');
+    assert.equal(memberView.superadminBriefs[1].shortTitle, 'Cambodia AI Summit kicks off in Phnom Penh');
+    assert.equal('rawNotes' in memberView.superadminBriefs[0], false, 'regular members never receive raw notes');
+
+    await assert.rejects(svc.deleteSuperAdminBrief(student, b2.superadminBrief.id, { confirmDelete: true }), e => e.statusCode === 403);
+    await assert.rejects(svc.deleteSuperAdminBrief(superadmin, b2.superadminBrief.id, {}), e => e.statusCode === 400);
+    assert.deepEqual(await svc.deleteSuperAdminBrief(superadmin, b2.superadminBrief.id, { confirmDelete: true }), { deleted: b2.superadminBrief.id });
+    assert.equal((await svc.getNotesAndBriefs(student)).superadminBriefs.length, 1);
+    assert.equal(firebase.cols.get(BRIEFS_COLLECTION).has(b2.superadminBrief.id), false);
+});
+
+test('Updates & AI Brief: deterministic similar project matching summarises peer projects without leaking emails or secrets', async () => {
+    const { svc, firebase } = service();
+    const unrelated = { uid: 'lute_user_004', email: 'l@uni.edu.au', name: 'Leo', isAdmin: false, isSuperAdmin: false };
+    firebase.cols.set('users', new Map([
+        [student.uid, { displayName: 'Sam', email: student.email }],
+        [peer.uid, { displayName: 'Pat', email: peer.email }],
+        [unrelated.uid, { displayName: 'Leo', email: unrelated.email }]
+    ]));
+    await withMembers(svc);
+    await svc.redeemAccessCode({ user: unrelated, body: { accessCode: CODE } });
+
+    await svc.savePersonalBox(peer, { rawNotes: 'Building Cambodia smart agriculture sensor & Khmer farmer chatbot password=secret_pw' });
+    await svc.savePersonalBox(unrelated, { rawNotes: 'Cataloguing medieval European lute sheet music compositions' });
+
+    const saved = await svc.savePersonalBox(student, { rawNotes: 'Researching Khmer agricultural drone vision AI in Cambodia' });
+    assert.equal(saved.similarProjects.length, 1);
+    assert.equal(saved.similarProjects[0].peerUid, peer.uid);
+    assert.equal(saved.similarProjects[0].displayName, 'Pat');
+    assert.match(saved.similarProjects[0].projectSummary, /Cambodia|Khmer|agriculture|farmer/i);
+    assert.doesNotMatch(JSON.stringify(saved.similarProjects), /@|secret_pw/, 'no email or secret leaked');
+
+    const loaded = await svc.getNotesAndBriefs(student);
+    assert.equal(loaded.similarProjects.length, 1);
+    assert.equal(loaded.similarProjects[0].peerUid, peer.uid);
+});
+
+test('Updates & AI Brief: AI client compares updates against peer excerpts and returns validated project summaries', async () => {
+    const aiClient = {
+        interactions: {
+            async create(p) {
+                if (/CANDIDATES:/.test(p.input)) {
+                    return {
+                        output_text: '```json\n{"matches":[{"id":"C1","projectSummary":"Pat is building a Khmer farmer AI assistant and soil sensor kit in Cambodia."},{"id":"C99","projectSummary":"Should be ignored"}]}\n```'
+                    };
+                }
+                return { output_text: 'PROFILE & FOCUS\n- Drone vision for farmers' };
+            }
+        }
+    };
+    const { svc, firebase } = service({ aiClient });
+    firebase.cols.set('users', new Map([
+        [student.uid, { displayName: 'Sam', email: student.email }],
+        [peer.uid, { displayName: 'Pat', email: peer.email }]
+    ]));
+    await withMembers(svc);
+    await svc.savePersonalBox(peer, { rawNotes: 'Khmer farmer AI assistant in Cambodia', sortWithAi: false });
+    const res = await svc.savePersonalBox(student, { rawNotes: 'Khmer drone crop vision AI' });
+    assert.equal(res.similarProjects.length, 1);
+    assert.equal(res.similarProjects[0].peerUid, peer.uid);
+    assert.equal(res.similarProjects[0].modelUsed, 'gemini-3.5-flash-lite');
+    assert.equal(res.similarProjects[0].projectSummary, 'Pat is building a Khmer farmer AI assistant and soil sensor kit in Cambodia.');
+
+    const reloaded = await svc.getNotesAndBriefs(student);
+    assert.equal(reloaded.similarProjects[0].projectSummary, 'Pat is building a Khmer farmer AI assistant and soil sensor kit in Cambodia.');
+});
+
 test('redactSecrets and extractUrls', () => {
     assert.equal(redactSecrets('key AIza' + 'A'.repeat(30)).hadSecrets, true);
     assert.deepEqual(extractUrls('see www.example.com and https://a.b/c. javascript:alert(1)'), ['https://www.example.com/', 'https://a.b/c']);

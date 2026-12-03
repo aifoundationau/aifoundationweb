@@ -41,7 +41,7 @@
     <meta name="twitter:image" content="https://www.aifoundation.net.au/assets/logo.png">
     <meta name="twitter:image:alt" content="AI Projects &amp; Enterprise Deployments | AI Foundation Australia">
 
-    <link rel="stylesheet" href="style.css?v=74">
+    <link rel="stylesheet" href="style.css?v=75">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script type="application/ld+json">
@@ -446,10 +446,12 @@
                 <div class="members-hub-panel members-hub-scroll" id="membersPanelNotes" role="tabpanel" aria-labelledby="membersTabNotesBtn" hidden>
                     <section class="members-hub-card" id="superadminBriefCard" aria-labelledby="superadminBriefHeading">
                         <div class="members-hub-card-head">
-                            <h3 id="superadminBriefHeading"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i> SuperAdmin Updates &amp; AI Brief</h3>
+                            <h3 id="superadminBriefHeading"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i> All SuperAdmin Updates &amp; AI Brief</h3>
                             <span class="members-ai-pill" id="superadminBriefMeta">AI-organised community brief</span>
                         </div>
                         <div id="superadminRawEditor" hidden>
+                            <label for="superadminBriefTitleInput" class="members-field-label">Short Title (shown when collapsed)</label>
+                            <input type="text" id="superadminBriefTitleInput" class="members-hub-input" maxlength="120" placeholder="Short title shown while collapsed (optional — AI creates one if blank)" data-agent-id="superadmin-brief-title-input" data-testid="superadmin-brief-title-input" aria-label="Short title for SuperAdmin update">
                             <label for="superadminRawNotesInput" class="members-field-label">Random Notes &amp; Updates (AI sorts these into the brief below for all members)</label>
                             <textarea id="superadminRawNotesInput" class="members-hub-textarea" rows="4" maxlength="8000" placeholder="Drop any rough updates, links, milestones, or dates here..." data-agent-id="superadmin-raw-notes-input" data-testid="superadmin-raw-notes-input"></textarea>
                             <div class="members-hub-btn-row">
@@ -461,19 +463,20 @@
 
                     <section class="members-hub-card" id="personalBoxCard" aria-labelledby="personalBoxHeading">
                         <div class="members-hub-card-head">
-                            <h3 id="personalBoxHeading"><i class="fa-solid fa-note-sticky" aria-hidden="true"></i> My Personal Information Box</h3>
-                            <span class="members-ai-pill" id="personalBriefMeta">Private to your account</span>
+                            <h3 id="personalBoxHeading"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Updates &amp; AI Brief</h3>
+                            <span class="members-ai-pill" id="personalBriefMeta">Your updates &amp; project matching</span>
                         </div>
-                        <label for="personalRawNotesInput" class="members-field-label">Your random notes, links, goals, or reminders</label>
-                        <textarea id="personalRawNotesInput" class="members-hub-textarea" rows="4" maxlength="8000" placeholder="Add your personal notes, university links, or reminders..." data-agent-id="personal-raw-notes-input" data-testid="personal-raw-notes-input"></textarea>
+                        <label for="personalRawNotesInput" class="members-field-label">Your project updates, notes, goals, or links</label>
+                        <textarea id="personalRawNotesInput" class="members-hub-textarea" rows="4" maxlength="8000" placeholder="Share what you are building or researching, milestones, or https:// links..." data-agent-id="personal-raw-notes-input" data-testid="personal-raw-notes-input"></textarea>
                         <div class="members-hub-btn-row">
-                            <button type="button" class="membership-btn membership-btn-secondary" id="personalSaveNotesBtn" data-agent-id="personal-save-notes-btn" data-testid="personal-save-notes-btn"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save Notes</button>
-                            <button type="button" class="membership-btn membership-btn-primary" id="personalSortBriefBtn" data-agent-id="personal-sort-brief-btn" data-testid="personal-sort-brief-btn"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Sort with AI into Brief</button>
+                            <button type="button" class="membership-btn membership-btn-secondary" id="personalSaveNotesBtn" data-agent-id="personal-save-notes-btn" data-testid="personal-save-notes-btn"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save Updates</button>
+                            <button type="button" class="membership-btn membership-btn-primary" id="personalSortBriefBtn" data-agent-id="personal-sort-brief-btn" data-testid="personal-sort-brief-btn"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Sort Updates into AI Brief</button>
                             <button type="button" class="members-chat-del-btn" id="personalClearBtn" data-agent-id="personal-clear-btn" data-testid="personal-clear-btn">Delete Notes</button>
                             <button type="button" class="members-chat-del-btn is-danger" id="personalConfirmClearBtn" hidden data-agent-id="personal-confirm-clear-btn" data-testid="personal-confirm-clear-btn">Confirm delete</button>
                         </div>
                         <p class="members-ai-disclosure"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Secrets are scrubbed before AI brief sorting. AI summaries may require your review.</p>
                         <div class="members-brief-box" id="personalBriefDisplay" data-testid="personal-brief-display"></div>
+                        <div class="members-similar-projects" id="personalSimilarProjects" hidden aria-live="polite" data-agent-id="personal-similar-projects" data-testid="personal-similar-projects"></div>
                     </section>
                 </div>
 
@@ -2079,7 +2082,7 @@
         <script src="service-pricing.js?v=9"></script>
         <script src="app.js?v=83"></script>
         <script src="install-app.js?v=1"></script>
-    <script src="membership.js?v=6"></script>
+    <script src="membership.js?v=7"></script>
 </body>
 
 </html>

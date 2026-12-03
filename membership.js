@@ -39,6 +39,7 @@ const MESSAGE_ID_PATTERN = /^msg_[0-9]{13}_[a-z0-9]{8}$/;
 const APPOINTMENT_ID_PATTERN = /^apt_[0-9]{13}_[a-z0-9]{6,10}$/;
 const DIRECT_MSG_ID_PATTERN = /^mmsg_[0-9]{13}_[a-z0-9]{6,10}$/;
 const UID_PATTERN = /^[A-Za-z0-9_-]{3,128}$/;
+const SUPERADMIN_BRIEF_ID_PATTERN = /^(?:superadmin_global|brief_[0-9]{13}_[a-z0-9]{6,10})$/;
 const RETURN_PATH_PATTERN = /^\/(?!\/)[A-Za-z0-9._~\-/]*$/;
 const CHAT_MESSAGE_LIMIT = 100;
 const CHAT_MIN_INTERVAL_MS = 3000;
@@ -77,10 +78,21 @@ const AccessCodeSchema = z.object({
 }).strict();
 
 const BriefSaveSchema = z.object({
+    title: z.string()
+        .transform(stripControlChars)
+        .pipe(z.string().max(120, 'Title can be up to 120 characters.'))
+        .optional(),
     rawNotes: z.string()
         .transform(stripControlChars)
         .pipe(z.string().min(1, 'Write your notes first.').max(8000, 'Notes can be up to 8000 characters.')),
     sortWithAi: z.boolean().optional()
+}).strict();
+
+const AiProjectMatchesSchema = z.object({
+    matches: z.array(z.object({
+        id: z.string().regex(/^C\d{1,2}$/),
+        projectSummary: z.string().min(5).max(320)
+    }).strict()).max(5)
 }).strict();
 
 const ClearConfirmSchema = z.object({
@@ -283,6 +295,90 @@ function deterministicSortBrief(scrubbedText, scope) {
         headers[2],
         ...(linkAndActionItems.length ? linkAndActionItems : ['- No action items or URLs recorded.'])
     ].join('\n');
+}
+
+const BRIEF_HEADER_OR_BOILERPLATE = new Set([
+    'SUMMARY & ANNOUNCEMENTS',
+    'KEY UPDATES & PROJECTS',
+    'ACTION ITEMS & LINKS',
+    'PROFILE & FOCUS',
+    'ORGANISED NOTES & PRIORITIES',
+    'SAVED LINKS & REMINDERS',
+    'No general updates recorded.',
+    'No notes provided yet.',
+    'No action items or URLs recorded.'
+]);
+
+function deriveShortTitle(sortedBrief, scrubbedNotes, explicitTitle = '') {
+    const manual = stripControlChars(explicitTitle).replace(/\s+/g, ' ').trim();
+    if (manual) return manual.slice(0, 90);
+    const candidates = [
+        ...String(sortedBrief || '').split(/\r?\n/),
+        ...String(scrubbedNotes || '').split(/\r?\n/)
+    ];
+    for (const rawLine of candidates) {
+        const cleaned = rawLine
+            .replace(/^\s*[-*•]\s*/, '')
+            .replace(/^TITLE:\s*/i, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!cleaned || BRIEF_HEADER_OR_BOILERPLATE.has(cleaned) || /^Link:\s*https?:\/\//i.test(cleaned)) continue;
+        return cleaned.length > 85 ? `${cleaned.slice(0, 82).trimEnd()}…` : cleaned;
+    }
+    return 'SuperAdmin Community Update';
+}
+
+const SHORT_DOMAIN_ACRONYMS = new Set(['ai', 'ml', 'ui', 'ux', 'vr', 'ar', 'hr', 'it', 'qa']);
+const MATCH_STOPWORDS = new Set([
+    'profile', 'focus', 'organised', 'notes', 'priorities', 'saved', 'links', 'reminders',
+    'summary', 'announcements', 'updates', 'projects', 'action', 'items', 'general',
+    'recorded', 'provided', 'project', 'update', 'working', 'building', 'making', 'using',
+    'study', 'studying', 'member', 'members', 'university', 'student', 'students', 'staff',
+    'group', 'team', 'hello', 'today', 'week', 'month', 'year', 'link', 'redacted', 'secret',
+    'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'about', 'your', 'have',
+    'has', 'had', 'are', 'was', 'were', 'will', 'can', 'not', 'but', 'all', 'our', 'out',
+    'use', 'used', 'get', 'set', 'new', 'now', 'one', 'two', 'more', 'some', 'just', 'also',
+    'very', 'how', 'who', 'what', 'when', 'where', 'why', 'which', 'there', 'their', 'they',
+    'them', 'been', 'being', 'would', 'could', 'should', 'here', 'need', 'want', 'work',
+    'helping', 'help', 'based', 'around', 'over', 'through', 'like', 'look', 'looking'
+]);
+const GENERIC_SINGLE_MATCH_WORDS = new Set([
+    'research', 'system', 'platform', 'application', 'website', 'software', 'program', 'course'
+]);
+
+function normalizeKeywordStem(token) {
+    let stem = token;
+    if (stem.length >= 6 && /(?:ies)$/.test(stem)) stem = `${stem.slice(0, -3)}y`;
+    else if (stem.length >= 6 && /(?:ing)$/.test(stem)) stem = stem.slice(0, -3);
+    else if (stem.length >= 6 && /(?:es|ed)$/.test(stem)) stem = stem.slice(0, -2);
+    else if (stem.length >= 5 && stem.endsWith('s') && !stem.endsWith('ss')) stem = stem.slice(0, -1);
+    return stem.length >= 4 ? stem : token;
+}
+
+function extractProjectKeywords(text) {
+    const withoutUrls = String(text || '').replace(/https?:\/\/\S+|www\.\S+/gi, ' ');
+    const tokens = withoutUrls.toLowerCase().match(/[a-z0-9]{2,}/g) || [];
+    const stems = new Map();
+    for (const raw of tokens) {
+        if (MATCH_STOPWORDS.has(raw)) continue;
+        if (raw.length < 3 && !SHORT_DOMAIN_ACRONYMS.has(raw)) continue;
+        const stem = normalizeKeywordStem(raw);
+        if (MATCH_STOPWORDS.has(stem)) continue;
+        if (!stems.has(stem)) stems.set(stem, raw);
+    }
+    return stems;
+}
+
+function cleanExcerptText(sortedBrief, peerRaw, maxLen = 360) {
+    const source = String(sortedBrief || peerRaw || '');
+    const lines = source
+        .split(/\r?\n/)
+        .map(l => l.replace(/^\s*[-*•]\s*/, '').trim())
+        .filter(l => l && !BRIEF_HEADER_OR_BOILERPLATE.has(l) && !/^Link:\s*https?:\/\//i.test(l));
+    const joined = (lines.length ? lines.join(' · ') : String(peerRaw || ''))
+        .replace(/\s+/g, ' ')
+        .trim();
+    return joined.length > maxLen ? `${joined.slice(0, maxLen - 1).trimEnd()}…` : joined;
 }
 
 function createMembershipService({ firebase, getStripe, env = process.env, now = () => Date.now(), aiClient = null }) {
@@ -603,32 +699,240 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         return { deleted: id };
     }
 
-    // ---- SuperAdmin Random Notes -> AI Brief + Personal Info Box ----
+    // ---- SuperAdmin Random Notes -> AI Brief + Personal Updates & Project Matching ----
+    async function findSimilarMemberProjects(user, scrubbedNotes, { useAi = false, existingCache = null } = {}) {
+        if (!scrubbedNotes || !String(scrubbedNotes).trim() || typeof firebase.listDocuments !== 'function') {
+            return { matches: [], cacheEntries: [] };
+        }
+        const [noteDocs, memberDocs, userDocs] = await Promise.all([
+            firebase.listDocuments(NOTES_COLLECTION),
+            firebase.listDocuments(MEMBERS_COLLECTION),
+            firebase.listDocuments('users')
+        ]);
+        if (!Array.isArray(noteDocs)) return { matches: [], cacheEntries: [] };
+
+        const currentTime = now();
+        const activeUids = new Set();
+        for (const m of (memberDocs || [])) {
+            if (m && m.id && m.fields && isActiveRecord(m.fields, currentTime)) activeUids.add(m.id);
+        }
+        const userMap = new Map();
+        for (const u of (userDocs || [])) {
+            if (u && u.id && u.fields) userMap.set(u.id, u.fields);
+        }
+
+        const myKeywords = extractProjectKeywords(scrubbedNotes);
+        const candidates = [];
+        for (const d of noteDocs) {
+            if (!d || !d.id || d.id === user.uid || !d.fields) continue;
+            const uFields = userMap.get(d.id) || {};
+            const role = String(uFields.role || 'supporter').toLowerCase();
+            const isElevated = role === 'superadmin' || role === 'super_admin' || role === 'admin' || uFields.isSuperAdmin === true;
+            if (!activeUids.has(d.id) && !isElevated) continue;
+
+            const peerRaw = redactSecrets(String(d.fields.rawNotes || d.fields.sortedBrief || '')).scrubbedText;
+            if (!peerRaw) continue;
+
+            const peerKeywords = extractProjectKeywords(peerRaw);
+            const shared = [];
+            for (const [stem, label] of myKeywords.entries()) {
+                if (peerKeywords.has(stem)) shared.push(label);
+            }
+
+            const rawName = String(uFields.displayName || '').trim();
+            const emailPrefix = String(uFields.email || '').split('@')[0];
+            const displayName = rawName || emailPrefix || 'Member';
+            const roleLabel = (role === 'superadmin' || role === 'super_admin' || uFields.isSuperAdmin === true)
+                ? 'SuperAdmin'
+                : (role === 'admin' ? 'Admin' : 'Member');
+
+            candidates.push({
+                peerUid: d.id,
+                displayName,
+                roleLabel,
+                peerUpdatedAt: String(d.fields.updatedAt || ''),
+                shared,
+                cleanPeerExcerpt: cleanExcerptText(d.fields.sortedBrief, peerRaw, 360)
+            });
+        }
+
+        if (!candidates.length) return { matches: [], cacheEntries: [] };
+
+        const cachedByPeer = new Map();
+        if (Array.isArray(existingCache)) {
+            for (const c of existingCache) {
+                if (c && c.peerUid && c.projectSummary) cachedByPeer.set(c.peerUid, c);
+            }
+        }
+
+        if (useAi) {
+            const client = await getAiClient();
+            if (client && client.interactions && typeof client.interactions.create === 'function') {
+                const model = String(env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
+                const topCandidates = [...candidates]
+                    .sort((a, b) => b.shared.length - a.shared.length)
+                    .slice(0, 8);
+                const idToCandidate = new Map();
+                const candidateLines = topCandidates.map((c, idx) => {
+                    const cid = `C${idx + 1}`;
+                    idToCandidate.set(cid, c);
+                    return `${cid}: ${c.cleanPeerExcerpt}`;
+                });
+                const systemInstruction = [
+                    'You compare a member\'s project updates with other AI Foundation members\' project excerpts.',
+                    'Return ONLY valid JSON with no markdown fences and no extra keys:',
+                    '{"matches":[{"id":"C1","projectSummary":"1-2 concise plain sentences summarizing that member\'s project."}]}',
+                    'Include up to 3 candidates who have genuinely similar or complementary projects or topics.',
+                    'Return {"matches":[]} if none are similar.',
+                    'projectSummary must be plain text (max 240 chars), based strictly on that candidate\'s excerpt, with zero invented facts and zero contact details.'
+                ].join('\n');
+                const input = `USER_UPDATES:\n${String(scrubbedNotes).slice(0, 2000)}\n\nCANDIDATES:\n${candidateLines.join('\n')}`;
+
+                try {
+                    const interaction = await client.interactions.create({
+                        model,
+                        system_instruction: systemInstruction,
+                        input
+                    });
+                    const rawText = String(interaction?.output_text || '')
+                        .replace(/^```(?:json)?\s*/i, '')
+                        .replace(/```\s*$/i, '')
+                        .trim();
+                    if (rawText) {
+                        const parsed = AiProjectMatchesSchema.safeParse(JSON.parse(rawText));
+                        if (parsed.success) {
+                            const matches = [];
+                            const cacheEntries = [];
+                            const seenPeers = new Set();
+                            for (const m of parsed.data.matches) {
+                                const c = idToCandidate.get(m.id);
+                                if (!c || seenPeers.has(c.peerUid)) continue;
+                                seenPeers.add(c.peerUid);
+                                const summary = stripHtmlAndMarkdown(m.projectSummary).replace(/\s+/g, ' ').trim().slice(0, 260);
+                                if (!summary) continue;
+                                matches.push({
+                                    peerUid: c.peerUid,
+                                    displayName: c.displayName,
+                                    roleLabel: c.roleLabel,
+                                    projectSummary: summary,
+                                    modelUsed: model
+                                });
+                                cacheEntries.push({
+                                    peerUid: c.peerUid,
+                                    peerUpdatedAt: c.peerUpdatedAt,
+                                    projectSummary: summary,
+                                    modelUsed: model
+                                });
+                            }
+                            return { matches, cacheEntries };
+                        }
+                    }
+                } catch (e) {
+                    console.warn(`[Membership AI] Similar project match (${model}) fell back:`, e.message);
+                }
+            }
+        }
+
+        const deterministicMatches = candidates
+            .filter(c => c.shared.length >= 2 || (
+                c.shared.length === 1 &&
+                c.shared[0].length >= 6 &&
+                !GENERIC_SINGLE_MATCH_WORDS.has(c.shared[0])
+            ))
+            .sort((a, b) => b.shared.length - a.shared.length)
+            .slice(0, 3)
+            .map(c => {
+                const cached = cachedByPeer.get(c.peerUid);
+                if (!useAi && cached && cached.peerUpdatedAt === c.peerUpdatedAt && cached.projectSummary) {
+                    return {
+                        peerUid: c.peerUid,
+                        displayName: c.displayName,
+                        roleLabel: c.roleLabel,
+                        projectSummary: String(cached.projectSummary),
+                        modelUsed: String(cached.modelUsed || 'deterministic-fallback')
+                    };
+                }
+                const focusTag = ` (Shared project focus: ${c.shared.slice(0, 4).join(', ')})`;
+                const maxExcerpt = Math.max(40, 240 - focusTag.length);
+                const shortEx = c.cleanPeerExcerpt.length > maxExcerpt
+                    ? `${c.cleanPeerExcerpt.slice(0, maxExcerpt - 1).trimEnd()}…`
+                    : c.cleanPeerExcerpt;
+                return {
+                    peerUid: c.peerUid,
+                    displayName: c.displayName,
+                    roleLabel: c.roleLabel,
+                    projectSummary: `${shortEx}${focusTag}`.slice(0, 260),
+                    modelUsed: 'deterministic-fallback'
+                };
+            });
+
+        return { matches: deterministicMatches, cacheEntries: [] };
+    }
+
+    function mapSuperAdminBriefDoc(id, doc, includeRaw) {
+        const sortedBrief = String(doc.sortedBrief || '');
+        const rawNotes = String(doc.rawNotes || '');
+        return {
+            id,
+            shortTitle: String(doc.shortTitle || deriveShortTitle(sortedBrief, rawNotes)),
+            sortedBrief,
+            updatedAt: String(doc.updatedAt || ''),
+            updatedBy: String(doc.updatedByName || 'SuperAdmin'),
+            modelUsed: String(doc.modelUsed || ''),
+            ...(includeRaw ? { rawNotes } : {})
+        };
+    }
+
     async function getNotesAndBriefs(user) {
         await assertChatAccess(user);
-        const [briefRes, noteRes] = await Promise.all([
+        const listBriefsPromise = typeof firebase.listDocuments === 'function'
+            ? firebase.listDocuments(BRIEFS_COLLECTION).catch(() => null)
+            : Promise.resolve(null);
+        const [briefRes, noteRes, allBriefDocs] = await Promise.all([
             firebase.readDocument(BRIEFS_COLLECTION, GLOBAL_BRIEF_ID),
-            firebase.readDocument(NOTES_COLLECTION, user.uid)
+            firebase.readDocument(NOTES_COLLECTION, user.uid),
+            listBriefsPromise
         ]);
         if (!briefRes || !briefRes.ok || !noteRes || !noteRes.ok) {
             throw httpError(503, 'Notes and briefs cannot be reached right now. Please try again shortly.');
         }
         const briefDoc = briefRes.data || null;
         const noteDoc = noteRes.data || null;
+
+        let superadminBriefs = [];
+        if (Array.isArray(allBriefDocs)) {
+            superadminBriefs = allBriefDocs
+                .filter(d => d && d.id && d.id !== GLOBAL_BRIEF_ID && d.fields && String(d.fields.sortedBrief || '').trim())
+                .map(d => mapSuperAdminBriefDoc(d.id, d.fields, Boolean(user.isSuperAdmin)))
+                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        }
+        if (!superadminBriefs.length && briefDoc && String(briefDoc.sortedBrief || '').trim()) {
+            superadminBriefs = [mapSuperAdminBriefDoc(GLOBAL_BRIEF_ID, briefDoc, Boolean(user.isSuperAdmin))];
+        }
+
+        let similarProjects = [];
+        if (noteDoc && noteDoc.rawNotes) {
+            const sim = await findSimilarMemberProjects(user, String(noteDoc.rawNotes), {
+                useAi: false,
+                existingCache: noteDoc.similarProjectsCache
+            });
+            similarProjects = sim.matches;
+        }
+
+        const primaryBrief = briefDoc
+            ? mapSuperAdminBriefDoc(GLOBAL_BRIEF_ID, briefDoc, Boolean(user.isSuperAdmin))
+            : { id: GLOBAL_BRIEF_ID, shortTitle: '', sortedBrief: '', updatedAt: '', updatedBy: '', modelUsed: '', ...(user.isSuperAdmin ? { rawNotes: '' } : {}) };
+
         return {
-            superadminBrief: {
-                sortedBrief: briefDoc ? String(briefDoc.sortedBrief || '') : '',
-                updatedAt: briefDoc ? String(briefDoc.updatedAt || '') : '',
-                updatedBy: briefDoc ? String(briefDoc.updatedByName || 'SuperAdmin') : '',
-                modelUsed: briefDoc ? String(briefDoc.modelUsed || '') : '',
-                ...(user.isSuperAdmin ? { rawNotes: briefDoc ? String(briefDoc.rawNotes || '') : '' } : {})
-            },
+            superadminBrief: primaryBrief,
+            superadminBriefs,
             personalBox: {
                 rawNotes: noteDoc ? String(noteDoc.rawNotes || '') : '',
                 sortedBrief: noteDoc ? String(noteDoc.sortedBrief || '') : '',
                 updatedAt: noteDoc ? String(noteDoc.updatedAt || '') : '',
                 modelUsed: noteDoc ? String(noteDoc.modelUsed || '') : ''
-            }
+            },
+            similarProjects
         };
     }
 
@@ -647,30 +951,60 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             }
             : await sortNotesIntoBrief(parsed.data.rawNotes, 'superadmin_global');
 
-        const nowIso = new Date(now()).toISOString();
-        const doc = {
-            id: GLOBAL_BRIEF_ID,
+        const t = now();
+        const nowIso = new Date(t).toISOString();
+        const shortTitle = deriveShortTitle(sorted.sortedBrief, sorted.scrubbedNotes, parsed.data.title || '');
+        const updatedByName = String(user.name || (user.email || '').split('@')[0] || 'SuperAdmin').slice(0, 80);
+        const entryId = `brief_${t}_${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
+        const baseDoc = {
+            shortTitle,
             rawNotes: sorted.scrubbedNotes,
             sortedBrief: sorted.sortedBrief,
             modelUsed: sorted.modelUsed,
             updatedByUid: user.uid,
-            updatedByName: String(user.name || (user.email || '').split('@')[0] || 'SuperAdmin').slice(0, 80),
+            updatedByName,
             updatedAt: nowIso,
             tag: 'aifoundation',
             businessId: '#aifoundation'
         };
-        const write = await firebase.writeDocument(BRIEFS_COLLECTION, GLOBAL_BRIEF_ID, doc, true);
-        if (!write || !write.success) throw httpError(503, 'Could not save the AI brief right now.');
+
+        const [globalWrite, entryWrite] = await Promise.all([
+            firebase.writeDocument(BRIEFS_COLLECTION, GLOBAL_BRIEF_ID, { id: GLOBAL_BRIEF_ID, ...baseDoc }, true),
+            firebase.writeDocument(BRIEFS_COLLECTION, entryId, { id: entryId, ...baseDoc }, false)
+        ]);
+        if (!globalWrite || !globalWrite.success || !entryWrite || !entryWrite.success) {
+            throw httpError(503, 'Could not save the AI brief right now.');
+        }
         return {
             superadminBrief: {
-                rawNotes: doc.rawNotes,
-                sortedBrief: doc.sortedBrief,
-                updatedAt: doc.updatedAt,
-                updatedBy: doc.updatedByName,
-                modelUsed: doc.modelUsed
+                id: entryId,
+                shortTitle,
+                rawNotes: baseDoc.rawNotes,
+                sortedBrief: baseDoc.sortedBrief,
+                updatedAt: baseDoc.updatedAt,
+                updatedBy: baseDoc.updatedByName,
+                modelUsed: baseDoc.modelUsed
             },
             hadSecrets: sorted.hadSecrets
         };
+    }
+
+    async function deleteSuperAdminBrief(user, id, body) {
+        if (!user.isSuperAdmin) throw httpError(403, 'SuperAdmin access required.');
+        const targetId = String(id || '').trim();
+        if (!SUPERADMIN_BRIEF_ID_PATTERN.test(targetId)) throw httpError(400, 'Invalid brief ID.');
+        const parsed = ClearConfirmSchema.safeParse(body || {});
+        if (!parsed.success) throw httpError(400, 'Confirm delete first.');
+
+        const del = await firebase.deleteDocument(BRIEFS_COLLECTION, targetId);
+        if (!del || !del.success) throw httpError(503, 'Could not delete the brief right now.');
+
+        if (targetId !== GLOBAL_BRIEF_ID && typeof firebase.listDocuments === 'function') {
+            const remaining = await firebase.listDocuments(BRIEFS_COLLECTION).catch(() => null);
+            const hasMore = Array.isArray(remaining) && remaining.some(d => d && d.id && d.id !== GLOBAL_BRIEF_ID);
+            if (!hasMore) await firebase.deleteDocument(BRIEFS_COLLECTION, GLOBAL_BRIEF_ID).catch(() => null);
+        }
+        return { deleted: targetId };
     }
 
     async function savePersonalBox(user, body) {
@@ -691,18 +1025,20 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             modelUsed = sorted.modelUsed;
         }
 
+        const sim = await findSimilarMemberProjects(user, scrubbedText, { useAi: parsed.data.sortWithAi !== false });
         const nowIso = new Date(now()).toISOString();
         const doc = {
             uid: user.uid,
             rawNotes: scrubbedText,
             sortedBrief,
             modelUsed,
+            similarProjectsCache: sim.cacheEntries,
             updatedAt: nowIso,
             tag: 'aifoundation',
             businessId: '#aifoundation'
         };
         const write = await firebase.writeDocument(NOTES_COLLECTION, user.uid, doc, true);
-        if (!write || !write.success) throw httpError(503, 'Could not save your Personal Information Box right now.');
+        if (!write || !write.success) throw httpError(503, 'Could not save your Updates & AI Brief right now.');
         return {
             personalBox: {
                 rawNotes: doc.rawNotes,
@@ -710,6 +1046,7 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                 updatedAt: doc.updatedAt,
                 modelUsed: doc.modelUsed
             },
+            similarProjects: sim.matches,
             hadSecrets
         };
     }
@@ -972,7 +1309,7 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         getStatus, isMember, checkAccessCode, redeemAccessCode,
         createCheckout, confirmCheckout, createPortal, syncSubscription, handleWebhookEvent,
         listMessages, postMessage, deleteMessage,
-        getNotesAndBriefs, saveSuperAdminBrief, savePersonalBox, clearPersonalBox,
+        getNotesAndBriefs, saveSuperAdminBrief, deleteSuperAdminBrief, savePersonalBox, clearPersonalBox,
         listDirectory, listAppointments, createAppointment, respondAppointment, deleteAppointment,
         listMemberMessages, postMemberMessage, deleteMemberMessage
     };
@@ -995,6 +1332,7 @@ module.exports = {
     MemberMessagePostSchema,
     redactSecrets,
     extractUrls,
+    deriveShortTitle,
     isActiveRecord,
     isAccessCodeEnabled,
     publicStatus,

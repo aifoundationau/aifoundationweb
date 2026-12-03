@@ -812,8 +812,10 @@ Rate limit: one message per member every 3 seconds. Stored as `{ topic, text, au
 }
 ```
 
-#### SuperAdmin AI Brief & Member Personal Information Box (`POST /api/members-hub/superadmin-brief`, `POST /api/members-hub/personal-notes`, `DELETE /api/members-hub/personal-notes`)
-- Secret patterns (`AIza...`, `sk_...`, `whsec_...`, JWTs, PEM keys, passwords) are scrubbed to `[REDACTED_SECRET]` prior to `@google/genai` sorting (`gemini-3.5-flash-lite` with deterministic fallback) or Firestore persistence in `aifoundation_member_briefs/superadmin_global` and `aifoundation_member_notes/{uid}`. Clearing notes requires `{ "confirmDelete": true }`.
+#### SuperAdmin Updates & AI Brief + Member Updates & AI Brief / Project Matching (`POST|DELETE /api/members-hub/superadmin-brief`, `GET /api/members-hub/notes`, `POST|DELETE /api/members-hub/personal-notes`)
+- Secret patterns (`AIza...`, `sk_...`, `whsec_...`, JWTs, PEM keys, passwords) are scrubbed to `[REDACTED_SECRET]` prior to `@google/genai` sorting (`gemini-3.5-flash-lite` with deterministic fallback) or Firestore persistence in `aifoundation_member_briefs/{briefId}` (`superadmin_global` and `brief_<ts>_<rand>`) and `aifoundation_member_notes/{uid}`.
+- **Collapsible SuperAdmin Briefs**: `superadminBriefs` lists `{ id, shortTitle, sortedBrief, updatedAt, updatedBy, modelUsed }` (never `rawNotes` for non-SuperAdmins), collapsed on load to `shortTitle`. SuperAdmin deletion requires `DELETE /api/members-hub/superadmin-brief/:id` with `{ "confirmDelete": true }`. Clearing user updates requires `{ "confirmDelete": true }`.
+- **Cross-Member Project Matching (`similarProjects`)**: Comparing active members' redacted updates (`findSimilarMemberProjects`) uses opaque candidate IDs (`C1..C8`) with strict JSON schema `AiProjectMatchesSchema` (falling back deterministically), returning only `{ peerUid, displayName, roleLabel, projectSummary, modelUsed }` — never emails, secrets, or uninvited direct messages (user confirms `"Yes, message <Name>"` before opening messaging).
 ```json
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
@@ -821,6 +823,7 @@ Rate limit: one message per member every 3 seconds. Stored as `{ topic, text, au
   "additionalProperties": false,
   "required": ["rawNotes"],
   "properties": {
+    "title": { "type": "string", "maxLength": 120 },
     "rawNotes": { "type": "string", "minLength": 1, "maxLength": 8000 },
     "sortWithAi": { "type": "boolean" }
   }

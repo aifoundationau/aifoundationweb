@@ -14,11 +14,13 @@
         chatTelegram: $('membersChatTelegramLink'), search: $('membersChatSearch'), searchCount: $('membersChatSearchCount'),
         tabTopics: $('membersTabTopicsBtn'), tabNotes: $('membersTabNotesBtn'), tabCalendar: $('membersTabCalendarBtn'), tabRbac: $('membersTabRbacBtn'),
         panelTopics: $('membersPanelTopics'), panelNotes: $('membersPanelNotes'), panelCalendar: $('membersPanelCalendar'), panelRbac: $('membersPanelRbac'),
-        saRawEditor: $('superadminRawEditor'), saRawInput: $('superadminRawNotesInput'), saSortBtn: $('superadminSortBriefBtn'),
+        saRawEditor: $('superadminRawEditor'), saTitleInput: $('superadminBriefTitleInput'),
+        saRawInput: $('superadminRawNotesInput'), saSortBtn: $('superadminSortBriefBtn'),
         saBriefDisplay: $('superadminBriefDisplay'), saBriefMeta: $('superadminBriefMeta'),
         personalInput: $('personalRawNotesInput'), personalSaveBtn: $('personalSaveNotesBtn'), personalSortBtn: $('personalSortBriefBtn'),
         personalClearBtn: $('personalClearBtn'), personalConfirmClearBtn: $('personalConfirmClearBtn'),
         personalBriefDisplay: $('personalBriefDisplay'), personalBriefMeta: $('personalBriefMeta'),
+        personalSimilar: $('personalSimilarProjects'),
         calPrevBtn: $('membersCalendarPrevBtn'), calNextBtn: $('membersCalendarNextBtn'), calTitle: $('membersCalendarTitle'), calGrid: $('membersCalendarGrid'),
         aptForm: $('membersAppointmentForm'), aptInvitee: $('appointmentInviteeSelect'), aptTitle: $('appointmentTitleInput'),
         aptDate: $('appointmentDateInput'), aptTime: $('appointmentTimeInput'), aptDuration: $('appointmentDurationSelect'),
@@ -43,6 +45,8 @@
     let appointments = [];
     let directMessages = [];
     let rbacData = { users: [], auditLogs: [] };
+    let latestSimilarMatches = [];
+    const dismissedMatchUids = new Set();
     let calCursor = new Date();
     calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth(), 1);
     let selectedCalDay = new Date().toISOString().slice(0, 10);
@@ -422,7 +426,7 @@
         } catch (e) { setMsg(els.chatMsg, e.message, true); }
     }
 
-    // ---- Notes & AI Brief + Personal Information Box ----
+    // ---- Notes & AI Brief + Project Matching ----
     function renderBriefBox(container, text, emptyFallback) {
         if (!container) return;
         const body = String(text || '').trim();
@@ -439,26 +443,197 @@
         container.replaceChildren(pre);
     }
 
+    function renderSuperAdminBriefs(briefsList, fallbackBrief) {
+        if (!els.saBriefDisplay) return;
+        const items = Array.isArray(briefsList) && briefsList.length
+            ? briefsList
+            : (fallbackBrief && fallbackBrief.sortedBrief ? [fallbackBrief] : []);
+        if (!items.length) {
+            const p = document.createElement('p');
+            p.className = 'members-brief-empty';
+            p.textContent = 'No SuperAdmin updates posted yet.';
+            els.saBriefDisplay.replaceChildren(p);
+            return;
+        }
+        const listEl = document.createElement('div');
+        listEl.className = 'members-sa-collapse-list';
+        items.forEach(b => {
+            const card = document.createElement('div');
+            card.className = 'members-sa-collapse-item';
+            const head = document.createElement('div');
+            head.className = 'members-sa-collapse-head';
+
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'members-sa-toggle-btn';
+            toggleBtn.setAttribute('aria-expanded', 'false');
+            toggleBtn.dataset.agentId = 'superadmin-brief-toggle-btn';
+            toggleBtn.dataset.testid = 'superadmin-brief-toggle-btn';
+
+            const icon = document.createElement('i');
+            icon.className = 'fa-solid fa-chevron-right';
+            icon.setAttribute('aria-hidden', 'true');
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'members-sa-short-title';
+            titleSpan.textContent = b.shortTitle || 'SuperAdmin Update';
+            const hintSpan = document.createElement('span');
+            hintSpan.className = 'members-sa-expand-hint';
+            hintSpan.textContent = 'Expand';
+            toggleBtn.append(icon, titleSpan, hintSpan);
+            head.append(toggleBtn);
+
+            const bodyDiv = document.createElement('div');
+            bodyDiv.className = 'members-sa-collapse-body';
+            bodyDiv.hidden = true;
+            const metaDiv = document.createElement('div');
+            metaDiv.className = 'members-sa-item-meta';
+            metaDiv.textContent = b.updatedAt
+                ? `Updated ${formatDate(b.updatedAt)} · ${b.modelUsed || 'AI sorted'}`
+                : (b.modelUsed || 'AI sorted');
+            const textDiv = document.createElement('div');
+            textDiv.className = 'members-brief-text';
+            renderMessageText(textDiv, b.sortedBrief);
+            bodyDiv.append(metaDiv, textDiv);
+
+            if (isSuperAdminUserFlag && b.id) {
+                bodyDiv.append(twoStepDelete(async () => {
+                    try {
+                        await api(`/api/members-hub/superadmin-brief/${encodeURIComponent(b.id)}`, {
+                            method: 'DELETE',
+                            body: JSON.stringify({ confirmDelete: true })
+                        });
+                        await loadNotesAndBriefs();
+                        setMsg(els.chatMsg, 'SuperAdmin brief deleted.');
+                    } catch (e) { setMsg(els.chatMsg, e.message, true); }
+                }));
+            }
+
+            toggleBtn.addEventListener('click', () => {
+                const nextOpen = bodyDiv.hidden;
+                bodyDiv.hidden = !nextOpen;
+                toggleBtn.setAttribute('aria-expanded', String(nextOpen));
+                hintSpan.textContent = nextOpen ? 'Collapse' : 'Expand';
+                icon.className = nextOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+            });
+
+            card.append(head, bodyDiv);
+            listEl.append(card);
+        });
+        els.saBriefDisplay.replaceChildren(listEl);
+    }
+
+    async function openDirectMessageWithPeer(peerUid, displayName) {
+        switchHubTab('calendar');
+        await loadCalendarAndDirectory();
+        if (els.dmTarget) {
+            const targetVal = `peer:${peerUid}`;
+            if (![...els.dmTarget.options].some(o => o.value === targetVal)) {
+                const opt = document.createElement('option');
+                opt.value = targetVal;
+                opt.textContent = `Direct Message: ${displayName}`;
+                els.dmTarget.append(opt);
+            }
+            els.dmTarget.value = targetVal;
+        }
+        await loadDirectMessages();
+        if (els.dmPanel && typeof els.dmPanel.scrollIntoView === 'function') {
+            els.dmPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        if (els.dmInput) {
+            if (!els.dmInput.value.trim()) {
+                els.dmInput.value = `Hi ${displayName}, AI Brief noticed we are working on similar projects — would you like to connect?`;
+            }
+            els.dmInput.focus();
+        }
+    }
+
+    function renderSimilarProjects(matches) {
+        latestSimilarMatches = Array.isArray(matches) ? matches : [];
+        if (!els.personalSimilar) return;
+        const visible = latestSimilarMatches.filter(m => m && m.peerUid && !dismissedMatchUids.has(m.peerUid));
+        if (!visible.length) {
+            els.personalSimilar.replaceChildren();
+            show(els.personalSimilar, false);
+            return;
+        }
+        const heading = document.createElement('h4');
+        heading.className = 'members-similar-heading';
+        const headingIcon = document.createElement('i');
+        headingIcon.className = 'fa-solid fa-people-arrows';
+        headingIcon.setAttribute('aria-hidden', 'true');
+        heading.append(headingIcon, ' Similar Member Projects Found');
+
+        const cards = visible.map(m => {
+            const card = document.createElement('div');
+            card.className = 'members-match-card';
+            card.dataset.testid = 'similar-project-card';
+
+            const nameEl = document.createElement('strong');
+            nameEl.textContent = `${m.displayName || 'Member'} (${m.roleLabel || 'Member'})`;
+
+            const summaryEl = document.createElement('p');
+            summaryEl.className = 'members-match-summary';
+            summaryEl.textContent = m.projectSummary || '';
+
+            const questionEl = document.createElement('p');
+            questionEl.className = 'members-match-question';
+            questionEl.textContent = `Do you wish to message ${m.displayName || 'this member'} about their project?`;
+
+            const btnRow = document.createElement('div');
+            btnRow.className = 'members-hub-btn-row';
+
+            const yesBtn = document.createElement('button');
+            yesBtn.type = 'button';
+            yesBtn.className = 'membership-btn membership-btn-primary';
+            yesBtn.textContent = `Yes, message ${m.displayName || 'Member'}`;
+            yesBtn.dataset.agentId = 'match-message-yes-btn';
+            yesBtn.dataset.testid = 'match-message-yes-btn';
+            yesBtn.setAttribute('aria-label', `Message ${m.displayName || 'Member'}`);
+            yesBtn.addEventListener('click', () => withBusy(yesBtn, () => openDirectMessageWithPeer(m.peerUid, m.displayName || 'Member')));
+
+            const noBtn = document.createElement('button');
+            noBtn.type = 'button';
+            noBtn.className = 'members-chat-del-btn';
+            noBtn.textContent = 'Not now';
+            noBtn.dataset.agentId = 'match-message-dismiss-btn';
+            noBtn.dataset.testid = 'match-message-dismiss-btn';
+            noBtn.setAttribute('aria-label', `Dismiss match for ${m.displayName || 'Member'}`);
+            noBtn.addEventListener('click', () => {
+                dismissedMatchUids.add(m.peerUid);
+                renderSimilarProjects(latestSimilarMatches);
+            });
+
+            btnRow.append(yesBtn, noBtn);
+            card.append(nameEl, summaryEl, questionEl, btnRow);
+            return card;
+        });
+
+        els.personalSimilar.replaceChildren(heading, ...cards);
+        show(els.personalSimilar, true);
+    }
+
     async function loadNotesAndBriefs() {
         try {
             const data = await api('/api/members-hub/notes');
             const sa = data.superadminBrief || {};
+            const briefsList = Array.isArray(data.superadminBriefs) ? data.superadminBriefs : [];
             if (els.saRawInput && typeof sa.rawNotes === 'string') els.saRawInput.value = sa.rawNotes;
-            renderBriefBox(els.saBriefDisplay, sa.sortedBrief, 'No SuperAdmin updates posted yet.');
+            renderSuperAdminBriefs(briefsList, sa);
             if (els.saBriefMeta) {
-                els.saBriefMeta.textContent = sa.updatedAt
-                    ? `Updated ${formatDate(sa.updatedAt)} · ${sa.modelUsed || 'AI sorted'}`
-                    : 'AI-organised community brief';
+                els.saBriefMeta.textContent = briefsList.length
+                    ? `${briefsList.length} brief${briefsList.length === 1 ? '' : 's'} · click a title to expand`
+                    : (sa.updatedAt ? `Updated ${formatDate(sa.updatedAt)} · ${sa.modelUsed || 'AI sorted'}` : 'AI-organised community brief');
             }
 
             const p = data.personalBox || {};
             if (els.personalInput && typeof p.rawNotes === 'string') els.personalInput.value = p.rawNotes;
-            renderBriefBox(els.personalBriefDisplay, p.sortedBrief, 'Save notes or click "Sort with AI into Brief" to organise your personal information box.');
+            renderBriefBox(els.personalBriefDisplay, p.sortedBrief, 'Save updates or click "Sort Updates into AI Brief" to organise and match similar projects.');
             if (els.personalBriefMeta) {
                 els.personalBriefMeta.textContent = p.updatedAt
                     ? `Saved ${formatDate(p.updatedAt)} · ${p.modelUsed || 'private'}`
-                    : 'Private to your account';
+                    : 'Your updates & project matching';
             }
+            renderSimilarProjects(data.similarProjects || []);
         } catch (e) {
             setMsg(els.chatMsg, e.message, true);
         }
@@ -467,26 +642,34 @@
     if (els.saSortBtn) {
         els.saSortBtn.addEventListener('click', () => withBusy(els.saSortBtn, async () => {
             const rawNotes = (els.saRawInput ? els.saRawInput.value : '').trim();
+            const title = (els.saTitleInput ? els.saTitleInput.value : '').trim();
             if (!rawNotes) { setMsg(els.chatMsg, 'Enter notes or updates to sort first.', true); return; }
             setMsg(els.chatMsg, 'Sorting notes into AI Brief...');
             try {
-                const res = await api('/api/members-hub/superadmin-brief', { method: 'POST', body: JSON.stringify({ rawNotes, sortWithAi: true }) });
-                renderBriefBox(els.saBriefDisplay, res.superadminBrief.sortedBrief, '');
-                if (els.saBriefMeta) els.saBriefMeta.textContent = `Updated just now · ${res.superadminBrief.modelUsed || 'AI sorted'}`;
-                setMsg(els.chatMsg, res.hadSecrets ? 'AI Brief updated (sensitive tokens were automatically scrubbed).' : 'SuperAdmin AI Brief updated for all members.');
+                const payload = title ? { title, rawNotes, sortWithAi: true } : { rawNotes, sortWithAi: true };
+                const res = await api('/api/members-hub/superadmin-brief', { method: 'POST', body: JSON.stringify(payload) });
+                if (els.saTitleInput) els.saTitleInput.value = '';
+                if (els.saRawInput) els.saRawInput.value = '';
+                await loadNotesAndBriefs();
+                setMsg(els.chatMsg, res.hadSecrets ? 'AI Brief updated (sensitive tokens were automatically scrubbed).' : 'SuperAdmin AI Brief added (collapsed for members).');
             } catch (e) { setMsg(els.chatMsg, e.message, true); }
         }));
     }
 
     async function savePersonal(sortWithAi) {
         const rawNotes = (els.personalInput ? els.personalInput.value : '').trim();
-        if (!rawNotes) { setMsg(els.chatMsg, 'Write your personal notes first.', true); return; }
-        setMsg(els.chatMsg, sortWithAi ? 'Organising your Personal Information Box with AI...' : 'Saving your notes...');
+        if (!rawNotes) { setMsg(els.chatMsg, 'Write your project updates or notes first.', true); return; }
+        setMsg(els.chatMsg, sortWithAi ? 'Reading updates and finding similar projects with AI...' : 'Saving your updates...');
         try {
+            dismissedMatchUids.clear();
             const res = await api('/api/members-hub/personal-notes', { method: 'POST', body: JSON.stringify({ rawNotes, sortWithAi }) });
-            renderBriefBox(els.personalBriefDisplay, res.personalBox.sortedBrief, 'Notes saved without AI sorting yet.');
+            renderBriefBox(els.personalBriefDisplay, res.personalBox.sortedBrief, 'Updates saved without AI sorting yet.');
             if (els.personalBriefMeta) els.personalBriefMeta.textContent = `Saved just now · ${res.personalBox.modelUsed || 'private'}`;
-            setMsg(els.chatMsg, res.hadSecrets ? 'Saved (sensitive secrets were automatically scrubbed).' : (sortWithAi ? 'Personal Information Box sorted with AI!' : 'Personal notes saved.'));
+            renderSimilarProjects(res.similarProjects || []);
+            const matchNote = Array.isArray(res.similarProjects) && res.similarProjects.length
+                ? ` Found ${res.similarProjects.length} similar project${res.similarProjects.length === 1 ? '' : 's'} below!`
+                : '';
+            setMsg(els.chatMsg, (res.hadSecrets ? 'Saved (sensitive secrets were automatically scrubbed).' : (sortWithAi ? 'Updates sorted into AI Brief!' : 'Updates saved.')) + matchNote);
         } catch (e) { setMsg(els.chatMsg, e.message, true); }
     }
     if (els.personalSaveBtn) els.personalSaveBtn.addEventListener('click', () => withBusy(els.personalSaveBtn, () => savePersonal(false)));
@@ -501,10 +684,11 @@
             try {
                 await api('/api/members-hub/personal-notes', { method: 'DELETE', body: JSON.stringify({ confirmDelete: true }) });
                 if (els.personalInput) els.personalInput.value = '';
-                renderBriefBox(els.personalBriefDisplay, '', 'Personal Information Box cleared.');
+                renderBriefBox(els.personalBriefDisplay, '', 'Updates & AI Brief cleared.');
+                renderSimilarProjects([]);
                 show(els.personalConfirmClearBtn, false);
                 show(els.personalClearBtn, true);
-                setMsg(els.chatMsg, 'Personal Information Box deleted.');
+                setMsg(els.chatMsg, 'Updates & AI Brief deleted.');
             } catch (e) { setMsg(els.chatMsg, e.message, true); }
         }));
     }
