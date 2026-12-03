@@ -76,8 +76,9 @@ async function attachUser(req, res, next) {
         const claims = await verifyIdToken(match[1].trim());
         const email = (claims.email || '').toLowerCase().trim();
         const emailVerified = claims.email_verified === true;
-        // Email-based admin lists are only trusted for verified email addresses
-        const isAdmin = firebaseService.isSuperAdminUser(claims.sub, '') ||
+        // Founding UIDs count even without email; promoted roles and email lists require verified email
+        const isSuperAdmin = await firebaseService.isUserSuperAdminInFirebase(claims.sub, emailVerified ? email : '');
+        const isAdmin = isSuperAdmin ||
             (emailVerified && await firebaseService.isEmailAdminInFirebase(email, claims.sub));
         req.user = {
             uid: claims.sub,
@@ -86,8 +87,7 @@ async function attachUser(req, res, next) {
             name: claims.name || '',
             picture: claims.picture || '',
             isAdmin: Boolean(isAdmin),
-            // Only the two SuperAdmins: matched by UID, or by email once Google has verified it
-            isSuperAdmin: firebaseService.isSuperAdminUser(claims.sub, emailVerified ? email : '')
+            isSuperAdmin: Boolean(isSuperAdmin)
         };
         next();
     } catch (e) {

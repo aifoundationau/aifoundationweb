@@ -41,6 +41,7 @@ const {
     SuperadminFinalManagedAgentSchema
 } = require('./managed-agent-plan');
 const { createMembershipService } = require('./membership');
+const { createRbacService } = require('./rbac');
 console.log('[Server Startup] 4. Dependencies loaded.');
 
 const app = express();
@@ -89,6 +90,7 @@ const managedAgentPlan = createManagedAgentService({
     getServicePrices: () => servicePrices.read()
 });
 const membership = createMembershipService({ firebase: firebaseService, getStripe });
+const rbac = createRbacService({ firebase: firebaseService });
 
 app.disable('x-powered-by');
 
@@ -923,11 +925,34 @@ function requestOrigin(req) {
     return req.headers.origin || `${req.protocol}://${req.get('host')}`;
 }
 
+app.get('/api/membership/config', (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({
+        priceAudCents: require('./membership').membershipPriceCents(),
+        accessCodeEnabled: require('./membership').isAccessCodeEnabled(),
+        topics: require('./membership').CHAT_TOPICS
+    });
+});
+
 app.get('/api/membership', requireAuth, async (req, res) => {
     try {
         res.setHeader('Cache-Control', 'private, no-store');
         res.json({ ...(await membership.getStatus(req.user.uid, { isSuperAdmin: req.user.isSuperAdmin })), canPay: Boolean(getStripe()) });
     } catch (e) { sendMembershipError(res, e, 'Status', 'Could not load your membership.'); }
+});
+
+// Verify university student/staff SPECIAL_ACCESS_CODE before Google registration (rate-limited, timing-safe)
+app.post('/api/membership/verify-access-code', (req, res) => {
+    try {
+        const ipKey = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
+        res.json(membership.checkAccessCode({ rateKey: ipKey, body: req.body }));
+    } catch (e) { sendMembershipError(res, e, 'AccessCodeVerify', 'Invalid special access code.'); }
+});
+
+app.post('/api/membership/redeem-access-code', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.redeemAccessCode({ user: req.user, body: req.body }));
+    } catch (e) { sendMembershipError(res, e, 'AccessCodeRedeem', 'Could not verify your access code.'); }
 });
 
 app.post('/api/membership/checkout', requireAuth, async (req, res) => {
@@ -966,6 +991,97 @@ app.delete('/api/members-chat/:id', requireAdmin, async (req, res) => {
         if (!req.body || req.body.confirmDelete !== true) return res.status(400).json({ error: 'Confirm the delete first.' });
         res.json(await membership.deleteMessage(req.user, req.params.id));
     } catch (e) { sendMembershipError(res, e, 'Chat delete', 'Could not delete the message.'); }
+});
+
+// Members Hub: SuperAdmin AI Brief, Personal Information Box, Calendar & URL-only Messaging
+app.get('/api/members-hub/notes', requireAuth, async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json(await membership.getNotesAndBriefs(req.user));
+    } catch (e) { sendMembershipError(res, e, 'Notes fetch', 'Could not load notes and AI briefs.'); }
+});
+
+app.post('/api/members-hub/superadmin-brief', requireSuperAdmin, async (req, res) => {
+    try {
+        res.json(await membership.saveSuperAdminBrief(req.user, req.body));
+    } catch (e) { sendMembershipError(res, e, 'SuperAdmin brief', 'Could not save the AI brief.'); }
+});
+
+app.post('/api/members-hub/personal-notes', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.savePersonalBox(req.user, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Personal box', 'Could not save your personal information box.'); }
+});
+
+app.delete('/api/members-hub/personal-notes', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.clearPersonalBox(req.user, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Personal box clear', 'Could not clear your personal information box.'); }
+});
+
+app.get('/api/members-hub/directory', requireAuth, async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json(await membership.listDirectory(req.user));
+    } catch (e) { sendMembershipError(res, e, 'Directory', 'Could not load members directory.'); }
+});
+
+app.get('/api/members-hub/appointments', requireAuth, async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json({ appointments: await membership.listAppointments(req.user) });
+    } catch (e) { sendMembershipError(res, e, 'Appointments list', 'Could not load appointments.'); }
+});
+
+app.post('/api/members-hub/appointments', requireAuth, async (req, res) => {
+    try {
+        res.json({ appointment: await membership.createAppointment(req.user, req.body) });
+    } catch (e) { sendMembershipError(res, e, 'Appointment create', 'Could not book appointment.'); }
+});
+
+app.patch('/api/members-hub/appointments/:id', requireAuth, async (req, res) => {
+    try {
+        res.json({ appointment: await membership.respondAppointment(req.user, req.params.id, req.body) });
+    } catch (e) { sendMembershipError(res, e, 'Appointment respond', 'Could not update appointment.'); }
+});
+
+app.delete('/api/members-hub/appointments/:id', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.deleteAppointment(req.user, req.params.id, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Appointment delete', 'Could not delete appointment.'); }
+});
+
+app.get('/api/members-hub/messages', requireAuth, async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json({ messages: await membership.listMemberMessages(req.user, { appointmentId: req.query.appointmentId, peerUid: req.query.peerUid }) });
+    } catch (e) { sendMembershipError(res, e, 'Member messages', 'Could not load messages.'); }
+});
+
+app.post('/api/members-hub/messages', requireAuth, async (req, res) => {
+    try {
+        res.json({ message: await membership.postMemberMessage(req.user, req.body) });
+    } catch (e) { sendMembershipError(res, e, 'Member message post', 'Could not send message.'); }
+});
+
+app.delete('/api/members-hub/messages/:id', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.deleteMemberMessage(req.user, req.params.id, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Member message delete', 'Could not delete message.'); }
+});
+
+// SuperAdmin RBAC & Role Management
+app.get('/api/rbac/users', requireSuperAdmin, async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json(await rbac.listUsers());
+    } catch (e) { sendMembershipError(res, e, 'RBAC list', 'Could not load registered user roles.'); }
+});
+
+app.post('/api/rbac/role', requireSuperAdmin, async (req, res) => {
+    try {
+        res.json(await rbac.setUserRole({ actor: req.user, body: req.body }));
+    } catch (e) { sendMembershipError(res, e, 'RBAC update', 'Could not update user role.'); }
 });
 
 // SuperAdmin: every account (profiles from all apps) with its token balance
@@ -1638,19 +1754,20 @@ app.get('/api/users/:uid', requireAuth, async (req, res) => {
     }
 });
 
-// Verify if a Google Auth user is authorized as a SuperAdmin in Firebase
+// Verify if a Google Auth user is authorized as an Admin or SuperAdmin in Firebase
 app.post('/api/auth/admin-verify', requireAuth, async (req, res) => {
     try {
         const normalizedEmail = req.user.email;
-        // SuperAdmin authorization strictly verified from the ID token
-        const isAuthorized = req.user.isAdmin;
+        const isSuperAdmin = Boolean(req.user.isSuperAdmin);
+        const isAuthorized = Boolean(req.user.isAdmin || isSuperAdmin);
+        const role = isSuperAdmin ? 'superadmin' : (isAuthorized ? 'admin' : 'supporter');
 
         res.json({
             authorized: isAuthorized,
             email: normalizedEmail,
-            role: isAuthorized ? 'superadmin' : 'supporter',
-            status: isAuthorized ? 'superadmin' : 'supporter',
-            isSuperAdmin: isAuthorized
+            role,
+            status: role,
+            isSuperAdmin
         });
     } catch (e) {
         console.error('[Admin Verify] Error:', e);
@@ -1658,12 +1775,13 @@ app.post('/api/auth/admin-verify', requireAuth, async (req, res) => {
     }
 });
 
-// Fast check if a user is listed as a SuperAdmin in Firebase
+// Fast check if a user is listed as an Admin or SuperAdmin in Firebase
 app.get('/api/auth/admin-check', requireAuth, async (req, res) => {
     try {
         const email = req.user.email;
-        const isAdmin = req.user.isAdmin;
-        res.json({ email, isAdmin, isSuperAdmin: isAdmin });
+        const isSuperAdmin = Boolean(req.user.isSuperAdmin);
+        const isAdmin = Boolean(req.user.isAdmin || isSuperAdmin);
+        res.json({ email, isAdmin, isSuperAdmin });
     } catch (e) {
         console.error('[Admin Check] Error:', e);
         sendServerError(res, e);

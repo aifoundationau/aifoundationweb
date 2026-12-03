@@ -700,8 +700,21 @@ function isSuperAdminUser(uid, email) {
     return SUPERADMIN_UIDS.includes(normUid) || SUPERADMIN_EMAILS.includes(normEmail);
 }
 
+// Immutable founding SuperAdmins (cannot be demoted via RBAC UI)
+function isFoundingSuperAdminUser(uid, email) {
+    return isSuperAdminUser(uid, email);
+}
+
 let cachedAdminEmails = null;
 let adminEmailsCachedAt = 0;
+const superAdminRoleCache = new Map();
+
+function invalidateRoleCache(uid) {
+    cachedAdminEmails = null;
+    adminEmailsCachedAt = 0;
+    if (uid) superAdminRoleCache.delete(String(uid).trim());
+    else superAdminRoleCache.clear();
+}
 
 /**
  * Retrieve verified admin email addresses listed in Firebase.
@@ -773,11 +786,38 @@ async function getAdminEmailsFromFirebase(forceRefresh = false) {
 }
 
 /**
- * Check if a specific user/email is authorized as superadmin in Firebase.
+ * Check whether a signed-in user holds SuperAdmin powers either as a founding SuperAdmin
+ * or by having `role: 'superadmin'` granted on their verified `users/{uid}` profile.
+ */
+async function isUserSuperAdminInFirebase(uid, verifiedEmail) {
+    if (isSuperAdminUser(uid, verifiedEmail)) return true;
+    const normUid = (uid || '').trim();
+    const normEmail = (verifiedEmail || '').toLowerCase().trim();
+    if (!normUid || !normEmail) return false;
+    const now = Date.now();
+    const cached = superAdminRoleCache.get(normUid);
+    if (cached && now - cached.cachedAt < 30000) return cached.isSuperAdmin;
+    let isSuper = false;
+    try {
+        const profile = await getUser(normUid);
+        if (profile) {
+            const role = String(profile.role || '').toLowerCase();
+            const status = String(profile.status || '').toLowerCase();
+            isSuper = role === 'superadmin' || status === 'superadmin' || profile.isSuperAdmin === true;
+        }
+    } catch (e) {
+        console.warn('[Firebase] Notice checking SuperAdmin profile:', e.message);
+    }
+    superAdminRoleCache.set(normUid, { isSuperAdmin: isSuper, cachedAt: now });
+    return isSuper;
+}
+
+/**
+ * Check if a specific user/email is authorized as admin/superadmin in Firebase.
  * Pass the email only once Google has verified it, else an empty string (the UID still counts)
  */
 async function isEmailAdminInFirebase(email, uid) {
-    if (isSuperAdminUser(uid, email)) return true;
+    if (await isUserSuperAdminInFirebase(uid, email)) return true;
     if (!email) return false;
     const normalized = email.toLowerCase().trim();
     const adminEmails = await getAdminEmailsFromFirebase();
@@ -786,10 +826,9 @@ async function isEmailAdminInFirebase(email, uid) {
 
 /**
  * Synchronize Google Auth User Profile to Cloud Firestore
- * RULE: Only ZK79FRQoVlYhsgvMibhi81dRUWj2 and L5euSJAfNKdDOX6mT0qmrCGjUA53 are SuperAdmin.
- * Everyone else registering or logging in is strictly 'supporter'.
- * userData.emailVerified (from the verified ID token) must be true for the email to count towards the SuperAdmin and
- * admin lists, because isAdmin() in firestore.rules trusts the role saved here.
+ * RULE: Founding SuperAdmins are ZK79FRQoVlYhsgvMibhi81dRUWj2 and L5euSJAfNKdDOX6mT0qmrCGjUA53.
+ * Everyone else first registers strictly as 'supporter'; SuperAdmin can later grant 'superadmin' or 'admin' via RBAC.
+ * userData.emailVerified (from the verified ID token) must be true for the email or granted role to count.
  */
 async function syncUser(userData) {
     if (!userData || !userData.uid) {
@@ -809,10 +848,15 @@ async function syncUser(userData) {
     // anyone can sign up with email/password using an address they don't own. The UIDs always count
     const trustedEmail = userData.emailVerified === true ? email : '';
 
-    // Strictly verify if this user is one of the two allowed SuperAdmins
-    const isSuperAdmin = isSuperAdminUser(uid, trustedEmail);
+    const isFoundingSuper = isSuperAdminUser(uid, trustedEmail);
+    const existingRole = existing && userData.emailVerified === true ? String(existing.role || '').toLowerCase() : '';
+    const existingStatus = existing && userData.emailVerified === true ? String(existing.status || '').toLowerCase() : '';
+    const isPromotedSuper = Boolean(!isFoundingSuper && existing && userData.emailVerified === true && (
+        existingRole === 'superadmin' || existingStatus === 'superadmin' || existing.isSuperAdmin === true
+    ));
+    const isSuperAdmin = isFoundingSuper || isPromotedSuper;
 
-    // Only these two are superadmin; everyone else is supporter (or admin if listed in Firebase)
+    // New users always register first as supporter; existing promoted users retain RBAC-granted roles
     let assignedRole = 'supporter';
     let assignedStatus = 'supporter';
     let assignedClassification = 'Supporter';
@@ -821,8 +865,8 @@ async function syncUser(userData) {
         assignedRole = 'superadmin';
         assignedStatus = 'superadmin';
         assignedClassification = 'Superadmin';
-    } else {
-        const isAdmin = await isEmailAdminInFirebase(trustedEmail, uid);
+    } else if (userData.emailVerified === true) {
+        const isAdmin = existingRole === 'admin' || existingStatus === 'admin' || await isEmailAdminInFirebase(trustedEmail, uid);
         if (isAdmin) {
             assignedRole = 'admin';
             assignedStatus = 'admin';
@@ -1282,6 +1326,9 @@ module.exports = {
     getUser,
     getAdminEmailsFromFirebase,
     isEmailAdminInFirebase,
+    isUserSuperAdminInFirebase,
+    isFoundingSuperAdminUser,
+    invalidateRoleCache,
     getDatabaseRecentInputs,
     getFirebasePublicConfig,
     sendChatMessage,

@@ -41,7 +41,7 @@
     <meta name="twitter:image" content="https://www.aifoundation.net.au/assets/logo.png">
     <meta name="twitter:image:alt" content="AI Foundation Australia — Sovereign AI &amp; Autonomous Agents">
 
-    <link rel="stylesheet" href="style.css?v=73">
+    <link rel="stylesheet" href="style.css?v=74">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script type="application/ld+json">
@@ -1126,7 +1126,7 @@
                 <div id="sectionMessagesMount" class="dashboard-card" style="display: flex; flex-direction: column;"></div>
             </div>
 
-            <!-- Annual Membership (membership.js): replaces the old donation bar -->
+            <!-- Annual Membership & Members Hub (membership.js) -->
             <section class="membership-bar-container" id="membershipSection" aria-labelledby="membershipTitle" data-agent-id="membership-section" data-testid="membership-section">
                 <div class="membership-card">
                     <div class="membership-info">
@@ -1134,8 +1134,8 @@
                             <i class="fa-solid fa-people-group" aria-hidden="true"></i>
                             <span>Join as a Member</span>
                         </h2>
-                        <p class="membership-price"><strong>AUD $90</strong> per year <span class="membership-gst">(plus GST)</span></p>
-                        <p class="membership-subtitle">Members get access to our Telegram group and web app chat for joint ventures and ASEAN projects.</p>
+                        <p class="membership-price"><strong>AUD $90</strong> per year <span class="membership-gst">(plus GST)</span> <span class="membership-access-badge">or free with University Student &amp; Staff Access Code</span></p>
+                        <p class="membership-subtitle">Members get access to our Telegram group, Members Hub AI Brief, Personal Information Box, Member Calendar, URL messaging, and topic rooms for joint ventures and ASEAN projects.</p>
                         <ul class="membership-topics" aria-label="Members chat topics">
                             <li>Joint Projects</li><li>Jobs</li><li>ASEAN Projects</li><li>Cambodia AI Centre</li><li>Student Collaboration</li>
                         </ul>
@@ -1145,8 +1145,17 @@
                         <button type="button" class="membership-btn membership-btn-primary" id="membershipJoinBtn" data-agent-id="membership-join-btn" data-testid="membership-join-btn" aria-label="Join AI Foundation membership for AUD $90 per year plus GST">
                             <i class="fa-solid fa-id-card" aria-hidden="true"></i> <span>Join for $90/year</span>
                         </button>
+                        <div class="membership-access-box" id="membershipAccessBox" data-agent-id="membership-access-box" data-testid="membership-access-box">
+                            <p class="membership-access-note" id="membershipAccessNote"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Only for university students and staff: enter your special access code to register with Google (no Stripe form).</p>
+                            <div class="membership-access-row" id="membershipAccessRow">
+                                <label for="membershipAccessCodeInput" class="sr-only">Special access code for university students and staff</label>
+                                <input type="password" id="membershipAccessCodeInput" class="membership-access-input" placeholder="Special access code" maxlength="120" autocomplete="off" data-agent-id="membership-access-code-input" data-testid="membership-access-code-input" aria-label="Special access code for university students and staff">
+                                <button type="button" class="membership-btn membership-btn-secondary" id="membershipVerifyCodeBtn" data-agent-id="membership-verify-code-btn" data-testid="membership-verify-code-btn" aria-label="Use special access code for university students and staff"><i class="fa-solid fa-key" aria-hidden="true"></i> <span>Use Code</span></button>
+                            </div>
+                            <button type="button" class="membership-btn membership-btn-primary" id="membershipCodeGoogleBtn" hidden data-agent-id="membership-code-google-btn" data-testid="membership-code-google-btn" aria-label="Register with Google using university access code"><i class="fa-brands fa-google" aria-hidden="true"></i> <span>Register with Google</span></button>
+                        </div>
                         <button type="button" class="membership-btn membership-btn-primary" id="membershipChatBtn" hidden data-agent-id="membership-chat-btn" data-testid="membership-chat-btn" aria-label="Open the members chat">
-                            <i class="fa-solid fa-comments" aria-hidden="true"></i> Open Members Chat
+                            <i class="fa-solid fa-comments" aria-hidden="true"></i> Open Members Hub &amp; Chat
                         </button>
                         <a class="membership-btn membership-btn-telegram" id="membershipTelegramLink" hidden href="#" target="_blank" rel="noopener" data-agent-id="membership-telegram-link" data-testid="membership-telegram-link" aria-label="Join the members Telegram group">
                             <i class="fa-brands fa-telegram" aria-hidden="true"></i> Join Telegram Group
@@ -1161,22 +1170,130 @@
 
             <dialog id="membersChatDialog" class="members-chat-dialog" aria-labelledby="membersChatTitle" closedby="any" data-agent-id="members-chat-dialog" data-testid="members-chat-dialog">
                 <div class="members-chat-head">
-                    <h2 id="membersChatTitle"><i class="fa-solid fa-comments" aria-hidden="true"></i> Members Chat</h2>
+                    <h2 id="membersChatTitle"><i class="fa-solid fa-comments" aria-hidden="true"></i> Members Hub</h2>
                     <a class="members-chat-telegram" id="membersChatTelegramLink" hidden href="#" target="_blank" rel="noopener" data-agent-id="members-chat-telegram-link" data-testid="members-chat-telegram-link" aria-label="Open the AI Foundation Telegram group"><i class="fa-brands fa-telegram" aria-hidden="true"></i> <span>Telegram</span></a>
                     <form method="dialog"><button type="submit" class="members-chat-close" aria-label="Close members chat" data-agent-id="members-chat-close" data-testid="members-chat-close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></form>
                 </div>
-                <div class="members-chat-topics" role="tablist" aria-label="Chat topics" id="membersChatTopics"></div>
-                <div class="members-chat-search" role="search">
-                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                    <input type="search" id="membersChatSearch" placeholder="Search this topic" maxlength="100" autocomplete="off" enterkeyhint="search" data-agent-id="members-chat-search" data-testid="members-chat-search" aria-label="Search messages in this topic" aria-describedby="membersChatSearchCount">
-                    <span class="members-chat-search-count" id="membersChatSearchCount" aria-live="polite" data-testid="members-chat-search-count"></span>
+                <div class="members-hub-nav" id="membersHubNav" role="tablist" aria-label="Members Hub Sections">
+                    <button type="button" class="members-hub-tab" id="membersTabTopicsBtn" role="tab" aria-selected="true" data-hub-tab="topics" data-agent-id="members-tab-topics" data-testid="members-tab-topics"><i class="fa-solid fa-comments" aria-hidden="true"></i> Topics Chat</button>
+                    <button type="button" class="members-hub-tab" id="membersTabNotesBtn" role="tab" aria-selected="false" data-hub-tab="notes" data-agent-id="members-tab-notes" data-testid="members-tab-notes"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Notes &amp; AI Brief</button>
+                    <button type="button" class="members-hub-tab" id="membersTabCalendarBtn" role="tab" aria-selected="false" data-hub-tab="calendar" data-agent-id="members-tab-calendar" data-testid="members-tab-calendar"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Calendar &amp; Messaging</button>
+                    <button type="button" class="members-hub-tab" id="membersTabRbacBtn" role="tab" aria-selected="false" hidden data-hub-tab="rbac" data-agent-id="members-tab-rbac" data-testid="members-tab-rbac"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> RBAC &amp; Roles</button>
                 </div>
-                <ol class="members-chat-log" id="membersChatLog" aria-live="polite" aria-label="Messages" data-testid="members-chat-log"></ol>
-                <form class="members-chat-form" id="membersChatForm" data-agent-id="members-chat-form" data-testid="members-chat-form">
-                    <label for="membersChatInput" class="sr-only">Message</label>
-                    <textarea id="membersChatInput" rows="2" maxlength="2000" placeholder="Write a message (text and https:// links allowed)" required autofocus data-agent-id="members-chat-input" data-testid="members-chat-input" aria-label="Message"></textarea>
-                    <button type="submit" class="membership-btn membership-btn-primary" id="membersChatSend" data-agent-id="members-chat-send" data-testid="members-chat-send" aria-label="Send message"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
-                </form>
+
+                <div class="members-hub-panel" id="membersPanelTopics" role="tabpanel" aria-labelledby="membersTabTopicsBtn">
+                    <div class="members-chat-topics" role="tablist" aria-label="Chat topics" id="membersChatTopics"></div>
+                    <div class="members-chat-search" role="search">
+                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                        <input type="search" id="membersChatSearch" placeholder="Search this topic" maxlength="100" autocomplete="off" enterkeyhint="search" data-agent-id="members-chat-search" data-testid="members-chat-search" aria-label="Search messages in this topic" aria-describedby="membersChatSearchCount">
+                        <span class="members-chat-search-count" id="membersChatSearchCount" aria-live="polite" data-testid="members-chat-search-count"></span>
+                    </div>
+                    <ol class="members-chat-log" id="membersChatLog" aria-live="polite" aria-label="Messages" data-testid="members-chat-log"></ol>
+                    <form class="members-chat-form" id="membersChatForm" data-agent-id="members-chat-form" data-testid="members-chat-form">
+                        <label for="membersChatInput" class="sr-only">Message</label>
+                        <textarea id="membersChatInput" rows="2" maxlength="2000" placeholder="Write a message (text and https:// links allowed)" required autofocus data-agent-id="members-chat-input" data-testid="members-chat-input" aria-label="Message"></textarea>
+                        <button type="submit" class="membership-btn membership-btn-primary" id="membersChatSend" data-agent-id="members-chat-send" data-testid="members-chat-send" aria-label="Send message"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
+                    </form>
+                </div>
+
+                <div class="members-hub-panel members-hub-scroll" id="membersPanelNotes" role="tabpanel" aria-labelledby="membersTabNotesBtn" hidden>
+                    <section class="members-hub-card" id="superadminBriefCard" aria-labelledby="superadminBriefHeading">
+                        <div class="members-hub-card-head">
+                            <h3 id="superadminBriefHeading"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i> SuperAdmin Updates &amp; AI Brief</h3>
+                            <span class="members-ai-pill" id="superadminBriefMeta">AI-organised community brief</span>
+                        </div>
+                        <div id="superadminRawEditor" hidden>
+                            <label for="superadminRawNotesInput" class="members-field-label">Random Notes &amp; Updates (AI sorts these into the brief below for all members)</label>
+                            <textarea id="superadminRawNotesInput" class="members-hub-textarea" rows="4" maxlength="8000" placeholder="Drop any rough updates, links, milestones, or dates here..." data-agent-id="superadmin-raw-notes-input" data-testid="superadmin-raw-notes-input"></textarea>
+                            <div class="members-hub-btn-row">
+                                <button type="button" class="membership-btn membership-btn-primary" id="superadminSortBriefBtn" data-agent-id="superadmin-sort-brief-btn" data-testid="superadmin-sort-brief-btn"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Sort Notes into AI Brief</button>
+                            </div>
+                        </div>
+                        <div class="members-brief-box" id="superadminBriefDisplay" data-testid="superadmin-brief-display"></div>
+                    </section>
+
+                    <section class="members-hub-card" id="personalBoxCard" aria-labelledby="personalBoxHeading">
+                        <div class="members-hub-card-head">
+                            <h3 id="personalBoxHeading"><i class="fa-solid fa-note-sticky" aria-hidden="true"></i> My Personal Information Box</h3>
+                            <span class="members-ai-pill" id="personalBriefMeta">Private to your account</span>
+                        </div>
+                        <label for="personalRawNotesInput" class="members-field-label">Your random notes, links, goals, or reminders</label>
+                        <textarea id="personalRawNotesInput" class="members-hub-textarea" rows="4" maxlength="8000" placeholder="Add your personal notes, university links, or reminders..." data-agent-id="personal-raw-notes-input" data-testid="personal-raw-notes-input"></textarea>
+                        <div class="members-hub-btn-row">
+                            <button type="button" class="membership-btn membership-btn-secondary" id="personalSaveNotesBtn" data-agent-id="personal-save-notes-btn" data-testid="personal-save-notes-btn"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save Notes</button>
+                            <button type="button" class="membership-btn membership-btn-primary" id="personalSortBriefBtn" data-agent-id="personal-sort-brief-btn" data-testid="personal-sort-brief-btn"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Sort with AI into Brief</button>
+                            <button type="button" class="members-chat-del-btn" id="personalClearBtn" data-agent-id="personal-clear-btn" data-testid="personal-clear-btn">Delete Notes</button>
+                            <button type="button" class="members-chat-del-btn is-danger" id="personalConfirmClearBtn" hidden data-agent-id="personal-confirm-clear-btn" data-testid="personal-confirm-clear-btn">Confirm delete</button>
+                        </div>
+                        <p class="members-ai-disclosure"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Secrets are scrubbed before AI brief sorting. AI summaries may require your review.</p>
+                        <div class="members-brief-box" id="personalBriefDisplay" data-testid="personal-brief-display"></div>
+                    </section>
+                </div>
+
+                <div class="members-hub-panel members-hub-scroll" id="membersPanelCalendar" role="tabpanel" aria-labelledby="membersTabCalendarBtn" hidden>
+                    <section class="members-hub-card" aria-labelledby="membersCalendarHeading">
+                        <div class="members-hub-card-head">
+                            <h3 id="membersCalendarHeading"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Member Calendar &amp; Appointments</h3>
+                            <div class="members-cal-nav">
+                                <button type="button" class="members-chat-del-btn" id="membersCalendarPrevBtn" aria-label="Previous month" data-agent-id="calendar-prev-btn" data-testid="calendar-prev-btn">&larr;</button>
+                                <strong id="membersCalendarTitle">Month</strong>
+                                <button type="button" class="members-chat-del-btn" id="membersCalendarNextBtn" aria-label="Next month" data-agent-id="calendar-next-btn" data-testid="calendar-next-btn">&rarr;</button>
+                            </div>
+                        </div>
+                        <div class="members-cal-grid" id="membersCalendarGrid" data-testid="members-calendar-grid"></div>
+                        <form id="membersAppointmentForm" class="members-apt-form" data-agent-id="appointment-form" data-testid="appointment-form">
+                            <div class="members-apt-row">
+                                <select id="appointmentInviteeSelect" required data-agent-id="appointment-invitee-select" data-testid="appointment-invitee-select" aria-label="Member to book with"></select>
+                                <input type="text" id="appointmentTitleInput" placeholder="Appointment topic" maxlength="120" required data-agent-id="appointment-title-input" data-testid="appointment-title-input" aria-label="Appointment topic">
+                            </div>
+                            <div class="members-apt-row">
+                                <input type="date" id="appointmentDateInput" required data-agent-id="appointment-date-input" data-testid="appointment-date-input" aria-label="Appointment date">
+                                <input type="time" id="appointmentTimeInput" required value="10:00" data-agent-id="appointment-time-input" data-testid="appointment-time-input" aria-label="Appointment time">
+                                <select id="appointmentDurationSelect" data-agent-id="appointment-duration-select" data-testid="appointment-duration-select" aria-label="Duration">
+                                    <option value="30">30 mins</option>
+                                    <option value="15">15 mins</option>
+                                    <option value="45">45 mins</option>
+                                    <option value="60">60 mins</option>
+                                    <option value="90">90 mins</option>
+                                </select>
+                            </div>
+                            <div class="members-apt-row">
+                                <input type="url" id="appointmentUrlInput" placeholder="Meeting URL (https://... optional)" maxlength="500" data-agent-id="appointment-url-input" data-testid="appointment-url-input" aria-label="Meeting URL">
+                                <button type="submit" class="membership-btn membership-btn-primary" id="appointmentCreateBtn" data-agent-id="appointment-create-btn" data-testid="appointment-create-btn"><i class="fa-solid fa-calendar-plus" aria-hidden="true"></i> Book Appointment</button>
+                            </div>
+                        </form>
+                        <ol class="members-apt-list" id="membersAppointmentsList" data-testid="members-appointments-list"></ol>
+                    </section>
+
+                    <section class="members-hub-card" id="membersDirectMsgPanel" aria-labelledby="membersDirectMsgHeading">
+                        <div class="members-hub-card-head">
+                            <h3 id="membersDirectMsgHeading"><i class="fa-solid fa-link" aria-hidden="true"></i> Attached Member Messaging</h3>
+                            <span class="members-ai-pill">URLs allowed &bull; No document uploads</span>
+                        </div>
+                        <select id="memberMsgTargetSelect" class="members-msg-target" data-agent-id="member-msg-target-select" data-testid="member-msg-target-select" aria-label="Conversation target"></select>
+                        <ol class="members-chat-log members-dm-log" id="memberMsgLog" aria-live="polite" data-testid="member-msg-log"></ol>
+                        <form class="members-chat-form" id="memberMsgForm" data-agent-id="member-msg-form" data-testid="member-msg-form">
+                            <label for="memberMsgInput" class="sr-only">Direct message</label>
+                            <textarea id="memberMsgInput" rows="2" maxlength="2000" placeholder="Write a message or paste an https:// link (document uploads prohibited)" required data-agent-id="member-msg-input" data-testid="member-msg-input"></textarea>
+                            <button type="submit" class="membership-btn membership-btn-primary" id="memberMsgSendBtn" data-agent-id="member-msg-send-btn" data-testid="member-msg-send-btn"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
+                        </form>
+                    </section>
+                </div>
+
+                <div class="members-hub-panel members-hub-scroll" id="membersPanelRbac" role="tabpanel" aria-labelledby="membersTabRbacBtn" hidden>
+                    <section class="members-hub-card" aria-labelledby="membersRbacHeading">
+                        <div class="members-hub-card-head">
+                            <h3 id="membersRbacHeading"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> RBAC &amp; Role Management</h3>
+                            <span class="members-ai-pill">SuperAdmin Only</span>
+                        </div>
+                        <p class="members-ai-disclosure">Everyone first registers as a Supporter. You can grant or update SuperAdmin or Admin powers for registered accounts below.</p>
+                        <input type="search" id="rbacUserSearchInput" class="members-hub-search-input" placeholder="Search registered users by name or email..." data-agent-id="rbac-user-search-input" data-testid="rbac-user-search-input" aria-label="Search registered users">
+                        <ol class="members-rbac-list" id="rbacUsersList" data-testid="rbac-users-list"></ol>
+                        <h4 class="members-rbac-subhead">Recent Role Audit Trail</h4>
+                        <ol class="members-rbac-audit" id="rbacAuditList" data-testid="rbac-audit-list"></ol>
+                    </section>
+                </div>
+
                 <p class="membership-msg" id="membersChatMsg" role="status" aria-live="polite" data-testid="members-chat-msg"></p>
             </dialog>
 
@@ -3244,7 +3361,7 @@
     <script src="service-pricing.js?v=9"></script>
     <script src="app.js?v=83"></script>
     <script src="install-app.js?v=1"></script>
-    <script src="membership.js?v=5"></script>
+    <script src="membership.js?v=6"></script>
 </body>
 
 </html>

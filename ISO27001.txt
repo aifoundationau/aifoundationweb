@@ -1,0 +1,153 @@
+ISO/IEC 27001:2022 (incl. Amendment 1:2024) - Statement of Applicability & Control Evidence
+Application: AI Foundation web app (www.aifoundation.net.au) - Node.js/Express on Vercel, Firebase (Firestore/Auth), Stripe
+Repository: ai-foundation (GitHub, branch main)
+Scope: ENTIRE web application (all routes, modules, Firestore rules, static frontend)
+Copyright (c) David Robertson. All rights reserved.
+Format: plain-text ASCII. Status values: MEETS CRITERIA | NOT AFFECTED (with justification)
+
+==========================================================================================
+1. SYSTEM INVENTORY (A.5.9 Inventory of information and other associated assets)
+==========================================================================================
+- server.js                  Express routes, auth gates, Stripe webhook (raw body), static hosting
+- auth-middleware.js         attachUser / requireAuth / requireAdmin (Firebase ID token verification)
+- firebase-service.js        Firebase Admin/REST access, syncUser, SuperAdmin lists, role cache
+- rbac.js                    SuperAdmin role management + aifoundation_rbac_audit
+- membership.js              Stripe annual membership, SPECIAL_ACCESS_CODE, Members Chat, AI brief,
+                             Personal Information Box, calendar appointments, URL-only messaging
+- message-box.js             Unified multi-database SuperAdmin Message Box
+- metadata-extractor.js      Link metadata fetcher with SSRF blocking
+- strategy-plan.js, regional-edu-plan.js, tool-governance-plan.js, managed-agent-plan.js,
+  advisory-workflow-engine.js   Paid advisory-only service workflows (zero client-system access)
+- token-balances.js, exchange-rates.js, public/service-pricing.js   Tokens, pricing, AUD/USD
+- firestore.rules + tests/firestore-rules-test.js   Database access control
+- public/*                   Static HTML/CSS/JS frontend
+- data-contracts.md          Data contracts (JSON schemas, additionalProperties: false)
+
+==========================================================================================
+2. ORGANIZATIONAL CONTROLS (A.5)
+==========================================================================================
+A.5.1  Policies for information security ........ MEETS CRITERIA
+       Evidence: data-contracts.md (sections 3-4 governance & integrity checklist), nextinstructions.txt
+       (security backlog reviewed at every session start), this SoA.
+A.5.2  Roles and responsibilities ................ MEETS CRITERIA
+       Evidence: rbac.js roles supporter | admin | superadmin; founding SuperAdmins (firebase-service.js
+       isFoundingSuperAdminUser) cannot be demoted.
+A.5.3  Segregation of duties ..................... MEETS CRITERIA
+       Evidence: requireAdmin vs requireAuth in server.js; rbac.setUserRole requires actor.isSuperAdmin;
+       members cannot accept appointments they organise (membership.js respondAppointment).
+A.5.7  Threat intelligence ....................... NOT AFFECTED
+       Justification: single-owner app; relies on Vercel/Google/Stripe provider threat programs.
+A.5.9  Inventory of assets ....................... MEETS CRITERIA (Section 1)
+A.5.10 Acceptable use of information ............. MEETS CRITERIA
+       Evidence: public/terms.html, public/privacy.html; Members Hub forbids document uploads.
+A.5.12 Classification of information ............. MEETS CRITERIA
+       Evidence: data-contracts.md "Classification" column (PII, Public, Partition Key, Audit).
+A.5.14 Information transfer ...................... MEETS CRITERIA
+       Evidence: HTTPS-only hosting on Vercel; Stripe-hosted Checkout (no card data on servers);
+       member messages accept URLs only - rejectUploads() blocks file/attachment/data: base64 payloads.
+A.5.15 Access control ............................ MEETS CRITERIA
+       Evidence: auth-middleware.js verifies Firebase ID tokens; firestore.rules isProtectedCollection
+       with server-write-only rules for aifoundation_members, aifoundation_member_chat,
+       aifoundation_member_briefs, aifoundation_member_notes, aifoundation_member_appointments,
+       aifoundation_member_messages, aifoundation_rbac_audit.
+A.5.16 Identity management ....................... MEETS CRITERIA
+       Evidence: Google Sign-In via Firebase Auth; every new account registers as 'supporter'
+       (firebase-service.js syncUser); RBAC accounts independent of other web apps per tenant tag.
+A.5.17 Authentication information ................ MEETS CRITERIA
+       Evidence: no passwords stored by app; SPECIAL_ACCESS_CODE held only in server env (Vercel),
+       compared with SHA-256 + crypto.timingSafeEqual (membership.js verifyAccessCode).
+A.5.18 Access rights ............................. MEETS CRITERIA
+       Evidence: POST /api/rbac/role requires { confirmRoleChange: true } and writes an immutable audit
+       entry to aifoundation_rbac_audit (actor, target, previousRole, newRole, createdAt).
+A.5.19-5.22 Supplier relationships ............... MEETS CRITERIA
+       Evidence: suppliers limited to Vercel, Google Firebase/Gemini, Stripe, Frankfurter (exchange-rates.js),
+       Telegram invite link (TELEGRAM_INVITE_URL validated ^https://t.me/).
+A.5.23 Cloud services ............................ MEETS CRITERIA
+       Evidence: Vercel serverless + Firebase project ai-foundation-firebase; least-config defaults.
+A.5.24-5.28 Incident management .................. MEETS CRITERIA
+       Evidence: nextinstructions.txt logs found security flaws; server console warnings for degraded paths.
+A.5.29-5.30 Continuity / ICT readiness ........... MEETS CRITERIA
+       Evidence: graceful degradation - 503 when Firestore unreachable; deterministic AI fallback when
+       Gemini unavailable; local JSON fallback stores for advisory workflows.
+A.5.31 Legal & regulatory requirements ........... MEETS CRITERIA
+       Evidence: Australian Privacy Act / APPs, ATO 7-year retention, PCI DSS SAQ A (data-contracts.md s.3).
+A.5.32 Intellectual property ..................... MEETS CRITERIA (licence.txt, copyright David Robertson)
+A.5.33 Protection of records ..................... MEETS CRITERIA
+       Evidence: 7-year retention fields on chat_interactions; RBAC audit is server-write-only.
+A.5.34 Privacy and protection of PII ............. MEETS CRITERIA
+       Evidence: member directory returns uid/displayName/roleLabel only (no emails); members chat never
+       returns authorUid; member messages never return senderUid; tenant tags hidden from supporters.
+A.5.37 Documented operating procedures ........... MEETS CRITERIA (data-contracts.md, .env.example)
+
+==========================================================================================
+3. PEOPLE CONTROLS (A.6)
+==========================================================================================
+A.6.1-6.8 Screening, terms, awareness, discipline, remote work, event reporting ... NOT AFFECTED
+       Justification: sole-operator organisation; no employees. Access code audience (university students
+       and staff) stated in UI; abuse handled by SuperAdmin message deletion with confirm step.
+
+==========================================================================================
+4. PHYSICAL CONTROLS (A.7)
+==========================================================================================
+A.7.1-7.14 Physical security ..................... NOT AFFECTED
+       Justification: no owned data centres; physical security inherited from Vercel and Google Cloud.
+
+==========================================================================================
+5. TECHNOLOGICAL CONTROLS (A.8)
+==========================================================================================
+A.8.2  Privileged access rights .................. MEETS CRITERIA
+       Evidence: auth-middleware.js attachUser resolves isSuperAdmin via
+       firebaseService.isUserSuperAdminInFirebase(uid, verifiedEmail) - only Google-verified emails count;
+       role cache invalidated on change (invalidateRoleCache).
+A.8.3  Information access restriction ............ MEETS CRITERIA
+       Evidence: Personal Information Box keyed by uid (aifoundation_member_notes/{uid}); appointments
+       listed only to organizer/invitee/SuperAdmin; message threads restricted to participants.
+A.8.4  Access to source code ..................... MEETS CRITERIA (private GitHub repo; .gitignore below)
+A.8.5  Secure authentication ..................... MEETS CRITERIA
+       Evidence: Firebase ID token verification on every protected route (tests/server-routes.test.js asserts
+       401 for unsigned and forged tokens on all membership, members-hub and rbac routes).
+A.8.6  Capacity management ....................... MEETS CRITERIA
+       Evidence: rate limits - access code 5 failures/60s (429), members chat 1 msg/3s, member messages
+       1 msg/1.5s; message lists capped at 100.
+A.8.7  Protection against malware ................ MEETS CRITERIA
+       Evidence: no file uploads accepted in Members Hub (rejectUploads; drag/drop blocked in
+       public/membership.js); UI tests assert no <input type="file"> in #membersChatDialog.
+A.8.8  Technical vulnerabilities ................. MEETS CRITERIA (npm dependencies kept updated; nextinstructions.txt)
+A.8.9  Configuration management .................. MEETS CRITERIA (.env.example documents every variable, no values)
+A.8.10 Information deletion ...................... MEETS CRITERIA
+       Evidence: every delete requires { confirmDelete: true } (clearPersonalBox, deleteAppointment,
+       deleteMemberMessage, members chat delete) plus a 2-step confirm button in the UI.
+A.8.11 Data masking .............................. MEETS CRITERIA
+       Evidence: redactSecrets() in membership.js and strategy-plan.js replaces API keys, Stripe keys,
+       webhook secrets, JWTs, PEM keys and labelled passwords with [REDACTED_SECRET] before AI or storage.
+A.8.12 Data leakage prevention ................... MEETS CRITERIA
+       Evidence: .gitignore excludes .env*, safetyprotocols.txt, stripewebhooks.txt, data/*-sessions.json.
+A.8.13 Information backup ........................ NOT AFFECTED (managed by Firestore; no app-level backup code)
+A.8.15 Logging ................................... MEETS CRITERIA (aifoundation_rbac_audit; Stripe webhook events)
+A.8.16 Monitoring activities ..................... MEETS CRITERIA (Vercel runtime logs; console warnings on fallbacks)
+A.8.20-8.22 Network security / segregation ....... MEETS CRITERIA
+       Evidence: metadata-extractor.js blocks private hosts (BLOCKED_HOSTNAMES incl. metadata.google.internal)
+       and limits redirects (MAX_REDIRECTS 5) and time (FETCH_TIMEOUT_MS 10000).
+A.8.23 Web filtering ............................. MEETS CRITERIA
+       Evidence: extractUrls()/safeMeetingUrl() accept only http:/https: (javascript: rejected with 400).
+A.8.24 Use of cryptography ....................... MEETS CRITERIA (SHA-256 timing-safe compare; Stripe signature check)
+A.8.25-8.28 Secure development & coding .......... MEETS CRITERIA
+       Evidence: Zod .strict() schemas on all inputs; zero innerHTML in public/membership.js (asserted by
+       tests); links rendered with rel="noopener noreferrer".
+A.8.29 Security testing .......................... MEETS CRITERIA
+       Evidence: npm test (node:test) - 148/148 passed on 2026-12-03; firestore rules emulator suite
+       157/157 passed.
+A.8.31 Separation of environments ................ MEETS CRITERIA (local dev port 3004 vs Vercel production; Stripe test/live keys)
+A.8.32 Change management ......................... MEETS CRITERIA (Git commits to main after full test pass)
+A.8.33 Test information .......................... MEETS CRITERIA (tests use fake Firebase/Stripe; network blocked)
+A.8.34 Protection during audit testing ........... NOT AFFECTED (no production audits run against live data)
+
+==========================================================================================
+6. AUDIT LOG (chronological)
+==========================================================================================
+2026-12-03  Initial whole-application SoA created.
+            Feature evaluated: Members Hub - University SPECIAL_ACCESS_CODE (no Stripe form), SuperAdmin
+            random notes -> AI brief, Personal Information Box, member calendar appointments, URL-only member
+            messaging (no document uploads), SuperAdmin RBAC role powers with audit trail.
+            Controls affected: A.5.15, A.5.16, A.5.17, A.5.18, A.5.34, A.8.2, A.8.3, A.8.6, A.8.7, A.8.10,
+            A.8.11, A.8.23, A.8.24, A.8.29. Tests: tests/members-hub.test.js (11 tests) added.

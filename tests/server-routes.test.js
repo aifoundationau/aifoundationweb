@@ -102,7 +102,11 @@ test('membership and members chat routes need a sign-in (deleting needs an admin
     for (const [method, urlPath] of [
         ['GET', '/api/membership'], ['POST', '/api/membership/checkout'], ['POST', '/api/membership/confirm'],
         ['POST', '/api/membership/portal'], ['GET', '/api/members-chat?topic=jobs'], ['POST', '/api/members-chat'],
-        ['DELETE', '/api/members-chat/msg_1794960000000_abcdefgh']
+        ['DELETE', '/api/members-chat/msg_1794960000000_abcdefgh'],
+        ['POST', '/api/membership/redeem-access-code'], ['GET', '/api/members-hub/notes'],
+        ['POST', '/api/members-hub/superadmin-brief'], ['POST', '/api/members-hub/personal-notes'],
+        ['GET', '/api/members-hub/directory'], ['GET', '/api/members-hub/appointments'], ['POST', '/api/members-hub/appointments'],
+        ['POST', '/api/members-hub/messages'], ['GET', '/api/rbac/users'], ['POST', '/api/rbac/role']
     ]) {
         const opts = { method, headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{}' };
         assert.equal((await get(urlPath, opts)).status, 401, `${method} ${urlPath} without sign-in`);
@@ -127,6 +131,21 @@ test('the membership card replaces the donation bar on the home and projects pag
     assert.match(clientJs, /\.target\s*=\s*'_blank'/, 'members chat links open in a new tab');
     assert.match(clientJs, /\.rel\s*=\s*'noopener noreferrer'/, 'members chat links set noopener noreferrer');
     assert.doesNotMatch(clientJs, /innerHTML/, 'members chat never renders untrusted HTML');
+});
+
+test('membership config is public and the Members Hub UI has access code, notes, calendar and RBAC controls without file uploads', async () => {
+    const res = await get('/api/membership/config');
+    assert.equal(res.status, 200);
+    assert.equal(typeof (await res.json()).accessCodeEnabled, 'boolean');
+    for (const page of ['index.html', 'projects.html']) {
+        const html = fs.readFileSync(path.join(root, 'public', page), 'utf8');
+        for (const id of ['membership-access-code-input', 'membership-code-google-btn', 'members-tab-notes', 'members-tab-calendar', 'members-tab-rbac']) {
+            assert.match(html, new RegExp(`data-agent-id="${id}"`), `${page}: ${id}`);
+        }
+        assert.match(html, /university students and staff/i, `${page}: access code audience stated`);
+        const dialog = html.slice(html.indexOf('<dialog id="membersChatDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="membersChatDialog"')));
+        assert.doesNotMatch(dialog, /type="file"/, `${page}: no file uploads in the Members Hub`);
+    }
 });
 
 test('extracting metadata needs an admin sign-in', async () => {

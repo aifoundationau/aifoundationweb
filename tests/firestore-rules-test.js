@@ -31,6 +31,10 @@ const superadminRoleProfile = [
   { function: 'exists', args: [{ anyValue: {} }], result: { value: true } },
   { function: 'get', args: [{ anyValue: {} }], result: { value: { data: { role: 'superadmin' } } } }
 ];
+const superadminFlagProfile = [
+  { function: 'exists', args: [{ anyValue: {} }], result: { value: true } },
+  { function: 'get', args: [{ anyValue: {} }], result: { value: { data: { isSuperAdmin: true } } } }
+];
 const sup = { role: 'supporter', status: 'supporter', classification: 'Supporter', isSuperAdmin: false, email: 'user1@example.com' };
 
 const T = (name, expectation, method, p, auth, opts = {}) => ({ name, tc: {
@@ -151,6 +155,65 @@ const cases = [
   T('member chat: a user cannot post directly', 'DENY', 'create', 'aifoundation_member_chat/m2', USER, { newData: { authorUid: 'user1', text: 'x', tag: 'aifoundation' } }),
   T('member chat: superadmin can read chat', 'ALLOW', 'get', 'aifoundation_member_chat/m1', SUPER, { oldData: { authorUid: 'user1', text: 'x' } }),
   T('member chat: not even a superadmin deletes chat from the app', 'DENY', 'delete', 'aifoundation_member_chat/m1', SUPER, { oldData: { authorUid: 'user1', text: 'x' } }),
+
+  // Promoted SuperAdmin (users/{uid} role == 'superadmin' or isSuperAdmin == true with verified email)
+  T('promoted superadmin (role, verified email) can read system_settings', 'ALLOW', 'get', 'system_settings/admin_emails', USER, { oldData: { emails: [] }, mocks: superadminRoleProfile }),
+  T('promoted superadmin (isSuperAdmin flag, verified email) can read system_settings', 'ALLOW', 'get', 'system_settings/admin_emails', USER, { oldData: { emails: [] }, mocks: superadminFlagProfile }),
+  T('promoted superadmin (role, verified email) can update another user role', 'ALLOW', 'update', 'users/user2', USER, { oldData: sup, newData: { ...sup, role: 'admin' }, mocks: superadminRoleProfile }),
+  T('unverified email with role superadmin cannot read system_settings', 'DENY', 'get', 'system_settings/admin_emails', UNVERIFIED, { oldData: { emails: [] }, mocks: superadminRoleProfile }),
+  T('unverified email with isSuperAdmin true cannot read system_settings', 'DENY', 'get', 'system_settings/admin_emails', UNVERIFIED, { oldData: { emails: [] }, mocks: superadminFlagProfile }),
+
+  // Membership Hub: aifoundation_member_briefs (SuperAdmin read only; zero client writes)
+  T('member briefs: guest cannot read', 'DENY', 'get', 'aifoundation_member_briefs/superadmin_global', null, { oldData: { rawNotes: 'secret' } }),
+  T('member briefs: normal user cannot read', 'DENY', 'get', 'aifoundation_member_briefs/superadmin_global', USER, { oldData: { rawNotes: 'secret' } }),
+  T('member briefs: admin (not superadmin) cannot read', 'DENY', 'get', 'aifoundation_member_briefs/superadmin_global', USER, { oldData: { rawNotes: 'secret' }, mocks: adminProfile }),
+  T('member briefs: founding superadmin can read', 'ALLOW', 'get', 'aifoundation_member_briefs/superadmin_global', SUPER, { oldData: { rawNotes: 'secret' } }),
+  T('member briefs: promoted superadmin can list', 'ALLOW', 'list', 'aifoundation_member_briefs/superadmin_global', USER, { oldData: { rawNotes: 'secret' }, mocks: superadminRoleProfile }),
+  T('member briefs: unverified superadmin cannot read', 'DENY', 'get', 'aifoundation_member_briefs/superadmin_global', UNVERIFIED, { oldData: { rawNotes: 'secret' }, mocks: superadminRoleProfile }),
+  T('member briefs: nobody can create from client', 'DENY', 'create', 'aifoundation_member_briefs/b1', SUPER, { newData: { rawNotes: 'x' } }),
+  T('member briefs: nobody can update from client', 'DENY', 'update', 'aifoundation_member_briefs/b1', SUPER, { oldData: { rawNotes: 'x' }, newData: { rawNotes: 'y' } }),
+  T('member briefs: nobody can delete from client', 'DENY', 'delete', 'aifoundation_member_briefs/b1', SUPER, { oldData: { rawNotes: 'x' } }),
+  T('member briefs: subcollection stays protected', 'DENY', 'get', 'aifoundation_member_briefs/b1/history/h1', USER, { oldData: { rawNotes: 'x' } }),
+
+  // Membership Hub: aifoundation_member_notes (owner get, SuperAdmin get/list; zero client writes)
+  T('member notes: guest cannot get', 'DENY', 'get', 'aifoundation_member_notes/user1', null, { oldData: { rawNotes: 'mine' } }),
+  T('member notes: owner can get own notes', 'ALLOW', 'get', 'aifoundation_member_notes/user1', USER, { oldData: { rawNotes: 'mine' } }),
+  T('member notes: user cannot get another user notes', 'DENY', 'get', 'aifoundation_member_notes/user2', USER, { oldData: { rawNotes: 'theirs' } }),
+  T('member notes: normal user cannot list notes', 'DENY', 'list', 'aifoundation_member_notes/user1', USER, { oldData: { rawNotes: 'mine' } }),
+  T('member notes: founding superadmin can get any notes', 'ALLOW', 'get', 'aifoundation_member_notes/user2', SUPER, { oldData: { rawNotes: 'theirs' } }),
+  T('member notes: promoted superadmin can list notes', 'ALLOW', 'list', 'aifoundation_member_notes/user2', USER, { oldData: { rawNotes: 'theirs' }, mocks: superadminFlagProfile }),
+  T('member notes: owner cannot create directly', 'DENY', 'create', 'aifoundation_member_notes/user1', USER, { newData: { rawNotes: 'x' } }),
+  T('member notes: owner cannot update directly', 'DENY', 'update', 'aifoundation_member_notes/user1', USER, { oldData: { rawNotes: 'x' }, newData: { rawNotes: 'y' } }),
+  T('member notes: not even superadmin can delete directly', 'DENY', 'delete', 'aifoundation_member_notes/user1', SUPER, { oldData: { rawNotes: 'x' } }),
+
+  // Membership Hub: aifoundation_member_appointments (SuperAdmin read only; zero client writes)
+  T('member appointments: guest cannot read', 'DENY', 'get', 'aifoundation_member_appointments/apt1', null, { oldData: { title: 'Sync' } }),
+  T('member appointments: normal user cannot read', 'DENY', 'get', 'aifoundation_member_appointments/apt1', USER, { oldData: { title: 'Sync' } }),
+  T('member appointments: founding superadmin can read', 'ALLOW', 'get', 'aifoundation_member_appointments/apt1', SUPER, { oldData: { title: 'Sync' } }),
+  T('member appointments: promoted superadmin can list', 'ALLOW', 'list', 'aifoundation_member_appointments/apt1', USER, { oldData: { title: 'Sync' }, mocks: superadminRoleProfile }),
+  T('member appointments: user cannot create directly', 'DENY', 'create', 'aifoundation_member_appointments/apt1', USER, { newData: { title: 'Sync' } }),
+  T('member appointments: superadmin cannot update directly', 'DENY', 'update', 'aifoundation_member_appointments/apt1', SUPER, { oldData: { title: 'Sync' }, newData: { title: 'Changed' } }),
+  T('member appointments: superadmin cannot delete directly', 'DENY', 'delete', 'aifoundation_member_appointments/apt1', SUPER, { oldData: { title: 'Sync' } }),
+
+  // Membership Hub: aifoundation_member_messages (SuperAdmin read only; zero client writes)
+  T('member messages: guest cannot read', 'DENY', 'get', 'aifoundation_member_messages/mmsg1', null, { oldData: { text: 'hi' } }),
+  T('member messages: normal user cannot read', 'DENY', 'get', 'aifoundation_member_messages/mmsg1', USER, { oldData: { text: 'hi' } }),
+  T('member messages: founding superadmin can read', 'ALLOW', 'get', 'aifoundation_member_messages/mmsg1', SUPER, { oldData: { text: 'hi' } }),
+  T('member messages: promoted superadmin can list', 'ALLOW', 'list', 'aifoundation_member_messages/mmsg1', USER, { oldData: { text: 'hi' }, mocks: superadminFlagProfile }),
+  T('member messages: user cannot create directly', 'DENY', 'create', 'aifoundation_member_messages/mmsg1', USER, { newData: { text: 'hi' } }),
+  T('member messages: superadmin cannot update directly', 'DENY', 'update', 'aifoundation_member_messages/mmsg1', SUPER, { oldData: { text: 'hi' }, newData: { text: 'edited' } }),
+  T('member messages: superadmin cannot delete directly', 'DENY', 'delete', 'aifoundation_member_messages/mmsg1', SUPER, { oldData: { text: 'hi' } }),
+
+  // Dynamic RBAC: aifoundation_rbac_audit (SuperAdmin read only; zero client writes)
+  T('rbac audit: guest cannot read', 'DENY', 'get', 'aifoundation_rbac_audit/aud1', null, { oldData: { newRole: 'admin' } }),
+  T('rbac audit: normal user cannot read', 'DENY', 'get', 'aifoundation_rbac_audit/aud1', USER, { oldData: { newRole: 'admin' } }),
+  T('rbac audit: admin (not superadmin) cannot read', 'DENY', 'get', 'aifoundation_rbac_audit/aud1', USER, { oldData: { newRole: 'admin' }, mocks: adminProfile }),
+  T('rbac audit: founding superadmin can read', 'ALLOW', 'get', 'aifoundation_rbac_audit/aud1', SUPER, { oldData: { newRole: 'admin' } }),
+  T('rbac audit: promoted superadmin can list', 'ALLOW', 'list', 'aifoundation_rbac_audit/aud1', USER, { oldData: { newRole: 'admin' }, mocks: superadminRoleProfile }),
+  T('rbac audit: unverified superadmin cannot read', 'DENY', 'get', 'aifoundation_rbac_audit/aud1', UNVERIFIED, { oldData: { newRole: 'admin' }, mocks: superadminRoleProfile }),
+  T('rbac audit: user cannot create directly', 'DENY', 'create', 'aifoundation_rbac_audit/aud1', USER, { newData: { newRole: 'superadmin' } }),
+  T('rbac audit: superadmin cannot update directly', 'DENY', 'update', 'aifoundation_rbac_audit/aud1', SUPER, { oldData: { newRole: 'admin' }, newData: { newRole: 'supporter' } }),
+  T('rbac audit: superadmin cannot delete directly', 'DENY', 'delete', 'aifoundation_rbac_audit/aud1', SUPER, { oldData: { newRole: 'admin' } }),
 ];
 
 (async () => {

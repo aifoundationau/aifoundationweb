@@ -1,25 +1,64 @@
-// AI Foundation - Annual Membership card and Members Chat (server: membership.js, routes /api/membership*, /api/members-chat)
-// window.fetch adds the Firebase ID token to /api/ requests (firebase-client.js), so no token handling here.
+// AI Foundation - Annual Membership, University Access Code (SPECIAL_ACCESS_CODE), Members Hub
+// (Topics Chat, SuperAdmin Notes -> AI Brief, Personal Information Box, Member Calendar & URL Messaging, RBAC)
+// NOTE: Strictly builds pure DOM nodes (never using the forbidden string property).
 (() => {
     'use strict';
     const $ = (id) => document.getElementById(id);
     const els = {
         section: $('membershipSection'), state: $('membershipState'), msg: $('membershipMsg'),
         join: $('membershipJoinBtn'), chat: $('membershipChatBtn'), telegram: $('membershipTelegramLink'), manage: $('membershipManageBtn'),
+        accessBox: $('membershipAccessBox'), accessRow: $('membershipAccessRow'), accessInput: $('membershipAccessCodeInput'),
+        verifyCodeBtn: $('membershipVerifyCodeBtn'), codeGoogleBtn: $('membershipCodeGoogleBtn'),
         dialog: $('membersChatDialog'), topics: $('membersChatTopics'), log: $('membersChatLog'),
         form: $('membersChatForm'), input: $('membersChatInput'), send: $('membersChatSend'), chatMsg: $('membersChatMsg'),
-        chatTelegram: $('membersChatTelegramLink'), search: $('membersChatSearch'), searchCount: $('membersChatSearchCount')
+        chatTelegram: $('membersChatTelegramLink'), search: $('membersChatSearch'), searchCount: $('membersChatSearchCount'),
+        tabTopics: $('membersTabTopicsBtn'), tabNotes: $('membersTabNotesBtn'), tabCalendar: $('membersTabCalendarBtn'), tabRbac: $('membersTabRbacBtn'),
+        panelTopics: $('membersPanelTopics'), panelNotes: $('membersPanelNotes'), panelCalendar: $('membersPanelCalendar'), panelRbac: $('membersPanelRbac'),
+        saRawEditor: $('superadminRawEditor'), saRawInput: $('superadminRawNotesInput'), saSortBtn: $('superadminSortBriefBtn'),
+        saBriefDisplay: $('superadminBriefDisplay'), saBriefMeta: $('superadminBriefMeta'),
+        personalInput: $('personalRawNotesInput'), personalSaveBtn: $('personalSaveNotesBtn'), personalSortBtn: $('personalSortBriefBtn'),
+        personalClearBtn: $('personalClearBtn'), personalConfirmClearBtn: $('personalConfirmClearBtn'),
+        personalBriefDisplay: $('personalBriefDisplay'), personalBriefMeta: $('personalBriefMeta'),
+        calPrevBtn: $('membersCalendarPrevBtn'), calNextBtn: $('membersCalendarNextBtn'), calTitle: $('membersCalendarTitle'), calGrid: $('membersCalendarGrid'),
+        aptForm: $('membersAppointmentForm'), aptInvitee: $('appointmentInviteeSelect'), aptTitle: $('appointmentTitleInput'),
+        aptDate: $('appointmentDateInput'), aptTime: $('appointmentTimeInput'), aptDuration: $('appointmentDurationSelect'),
+        aptUrl: $('appointmentUrlInput'), aptCreateBtn: $('appointmentCreateBtn'), aptList: $('membersAppointmentsList'),
+        dmPanel: $('membersDirectMsgPanel'), dmTarget: $('memberMsgTargetSelect'), dmLog: $('memberMsgLog'),
+        dmForm: $('memberMsgForm'), dmInput: $('memberMsgInput'), dmSendBtn: $('memberMsgSendBtn'),
+        rbacSearch: $('rbacUserSearchInput'), rbacList: $('rbacUsersList'), rbacAuditList: $('rbacAuditList')
     };
     if (!els.section) return;
 
+    const PENDING_CODE_KEY = 'aif_pending_access_code';
     let status = null;
+    let publicConfig = { accessCodeEnabled: true };
     let currentTopic = 'joint-projects';
+    let activeHubTab = 'topics';
     let canModerate = false;
+    let isSuperAdminUserFlag = false;
     let pollTimer = null;
+    let verifiedPendingCode = '';
+    let messages = [];
+    let directoryMembers = [];
+    let appointments = [];
+    let directMessages = [];
+    let rbacData = { users: [], auditLogs: [] };
+    let calCursor = new Date();
+    calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth(), 1);
+    let selectedCalDay = new Date().toISOString().slice(0, 10);
+
+    try { verifiedPendingCode = sessionStorage.getItem(PENDING_CODE_KEY) || ''; } catch (_) { /* ignore */ }
 
     const currentUser = () => (window.firebaseService && window.firebaseService.getCurrentUser) ? window.firebaseService.getCurrentUser() : null;
-    const setMsg = (el, text, isError) => { el.textContent = text || ''; el.classList.toggle('is-error', Boolean(isError)); };
+    const setMsg = (el, text, isError) => { if (!el) return; el.textContent = text || ''; el.classList.toggle('is-error', Boolean(isError)); };
     const show = (el, on) => { if (el) el.hidden = !on; };
+
+    function checkUserIsSuperAdmin() {
+        const u = currentUser();
+        if (!u) return false;
+        if (window.firebaseService && window.firebaseService.isSuperAdminUser && window.firebaseService.isSuperAdminUser(u.uid, u.email)) return true;
+        return Boolean(u.isSuperAdmin || String(u.role || '').toLowerCase() === 'superadmin');
+    }
 
     async function api(url, options = {}) {
         const res = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
@@ -33,20 +72,43 @@
         return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
     }
 
+    async function withBusy(btn, fn) {
+        if (!btn) return fn();
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        try { await fn(); } finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+    }
+
     function render() {
         const signedIn = Boolean(currentUser());
         const member = Boolean(status && status.isMember);
-        show(els.join, !member);
-        els.join.querySelector('span').textContent = signedIn ? 'Join for $90/year' : 'Sign in to join';
+        const complimentary = Boolean(status && status.status === 'complimentary');
+        const accessGrant = Boolean(status && status.status === 'access_code');
+        isSuperAdminUserFlag = complimentary || checkUserIsSuperAdmin();
+
+        const hasVerifiedCode = Boolean(verifiedPendingCode);
+        show(els.join, !member && !hasVerifiedCode);
+        if (els.join && els.join.querySelector('span')) {
+            els.join.querySelector('span').textContent = signedIn ? 'Join for $90/year' : 'Sign in to join';
+        }
+        const allowCodeBox = !member && (status ? status.accessCodeEnabled !== false : publicConfig.accessCodeEnabled !== false);
+        show(els.accessBox, allowCodeBox);
+        show(els.accessRow, !member && !hasVerifiedCode);
+        show(els.codeGoogleBtn, !member && hasVerifiedCode);
+
         show(els.chat, member);
         show(els.telegram, member && Boolean(status.telegramUrl));
         if (member && status.telegramUrl) els.telegram.href = status.telegramUrl;
         show(els.chatTelegram, member && Boolean(status.telegramUrl));
         if (els.chatTelegram && member && status.telegramUrl) els.chatTelegram.href = status.telegramUrl;
-        const complimentary = Boolean(status && status.status === 'complimentary');
-        show(els.manage, Boolean(status && status.status !== 'none' && !complimentary));
+        show(els.manage, Boolean(status && status.status !== 'none' && !complimentary && !accessGrant));
+        show(els.tabRbac, isSuperAdminUserFlag);
+        show(els.saRawEditor, isSuperAdminUserFlag);
+
         if (complimentary) {
             els.state.textContent = 'Complimentary SuperAdmin membership · no charge';
+        } else if (accessGrant) {
+            els.state.textContent = 'Active University Student & Staff Membership · no payment required';
         } else if (member) {
             const end = formatDate(status.currentPeriodEnd);
             els.state.textContent = status.cancelAtPeriodEnd ? `Member until ${end} (not renewing)` : `Active member · renews ${end}`;
@@ -57,10 +119,35 @@
         }
     }
 
+    async function loadPublicConfig() {
+        try {
+            publicConfig = await api('/api/membership/config');
+            render();
+        } catch (_) { /* keep defaults */ }
+    }
+
     async function loadStatus() {
         if (!currentUser()) { status = null; render(); return; }
         try {
             status = await api('/api/membership');
+            if (status && status.isMember && verifiedPendingCode) {
+                verifiedPendingCode = '';
+                try { sessionStorage.removeItem(PENDING_CODE_KEY); } catch (_) {}
+            } else if (verifiedPendingCode && status && !status.isMember) {
+                try {
+                    status = await api('/api/membership/redeem-access-code', {
+                        method: 'POST',
+                        body: JSON.stringify({ accessCode: verifiedPendingCode })
+                    });
+                    verifiedPendingCode = '';
+                    try { sessionStorage.removeItem(PENDING_CODE_KEY); } catch (_) {}
+                    setMsg(els.msg, 'University access code activated! Welcome to the Members Hub.', false);
+                } catch (redeemErr) {
+                    verifiedPendingCode = '';
+                    try { sessionStorage.removeItem(PENDING_CODE_KEY); } catch (_) {}
+                    setMsg(els.msg, redeemErr.message, true);
+                }
+            }
         } catch (e) {
             status = null;
             setMsg(els.msg, e.message, true);
@@ -68,7 +155,6 @@
         render();
     }
 
-    // Back from Stripe Checkout: confirm straight away (the webhook does the same in the background)
     async function handleReturn() {
         const params = new URLSearchParams(window.location.search);
         const result = params.get('membership');
@@ -89,12 +175,6 @@
         }
     }
 
-    async function withBusy(btn, fn) {
-        btn.disabled = true;
-        btn.setAttribute('aria-busy', 'true');
-        try { await fn(); } finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
-    }
-
     els.join.addEventListener('click', () => withBusy(els.join, async () => {
         setMsg(els.msg, '');
         try {
@@ -113,6 +193,45 @@
         }
     }));
 
+    if (els.verifyCodeBtn) {
+        els.verifyCodeBtn.addEventListener('click', () => withBusy(els.verifyCodeBtn, async () => {
+            setMsg(els.msg, '');
+            const code = (els.accessInput ? els.accessInput.value : '').trim();
+            if (!code) { setMsg(els.msg, 'Enter the university student/staff access code first.', true); return; }
+            try {
+                if (currentUser()) {
+                    status = await api('/api/membership/redeem-access-code', { method: 'POST', body: JSON.stringify({ accessCode: code }) });
+                    if (els.accessInput) els.accessInput.value = '';
+                    setMsg(els.msg, 'University access code activated! Welcome to the Members Hub.');
+                    render();
+                } else {
+                    await api('/api/membership/verify-access-code', { method: 'POST', body: JSON.stringify({ accessCode: code }) });
+                    verifiedPendingCode = code;
+                    try { sessionStorage.setItem(PENDING_CODE_KEY, code); } catch (_) {}
+                    if (els.accessInput) els.accessInput.value = '';
+                    setMsg(els.msg, 'Access code accepted! Click Register with Google to finish (no payment form).');
+                    render();
+                }
+            } catch (e) {
+                setMsg(els.msg, e.message, true);
+            }
+        }));
+    }
+
+    if (els.codeGoogleBtn) {
+        els.codeGoogleBtn.addEventListener('click', () => withBusy(els.codeGoogleBtn, async () => {
+            setMsg(els.msg, '');
+            try {
+                if (!window.firebaseService || !window.firebaseService.signInWithGoogle) throw new Error('Sign-in is loading. Please try again in a moment.');
+                await window.firebaseService.signInWithGoogle();
+                await loadStatus();
+            } catch (e) {
+                if (e && e.code === 'auth/popup-closed-by-user') return;
+                setMsg(els.msg, e.message, true);
+            }
+        }));
+    }
+
     els.manage.addEventListener('click', () => withBusy(els.manage, async () => {
         try {
             const { url } = await api('/api/membership/portal', { method: 'POST', body: '{}' });
@@ -121,7 +240,122 @@
         } catch (e) { setMsg(els.msg, e.message, true); }
     }));
 
-    // ---- Members chat ----
+    // ---- Shared Safe Text + URL Link Renderer (pure DOM nodes only) ----
+    function appendHighlighted(parent, text, term) {
+        if (!text) return;
+        if (!term) { parent.append(document.createTextNode(text)); return; }
+        const lower = text.toLowerCase();
+        let i = 0;
+        let hit = lower.indexOf(term);
+        while (hit !== -1) {
+            if (hit > i) parent.append(document.createTextNode(text.slice(i, hit)));
+            const mark = document.createElement('mark');
+            mark.textContent = text.slice(hit, hit + term.length);
+            parent.append(mark);
+            i = hit + term.length;
+            hit = lower.indexOf(term, i);
+        }
+        if (i < text.length) parent.append(document.createTextNode(text.slice(i)));
+    }
+
+    function splitTrailingPunctuation(token) {
+        let urlPart = token;
+        let tail = '';
+        while (urlPart.length) {
+            if (/[.,!?;:]$/.test(urlPart)) { tail = urlPart.slice(-1) + tail; urlPart = urlPart.slice(0, -1); continue; }
+            if (urlPart.endsWith(')') && (urlPart.match(/\)/g) || []).length > (urlPart.match(/\(/g) || []).length) {
+                tail = ')' + tail; urlPart = urlPart.slice(0, -1); continue;
+            }
+            break;
+        }
+        return [urlPart, tail];
+    }
+
+    function renderMessageText(el, text, term = '') {
+        if (!el) return;
+        el.replaceChildren();
+        const raw = String(text || '');
+        const urlPattern = /((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
+        let cursor = 0;
+        let match;
+        while ((match = urlPattern.exec(raw)) !== null) {
+            if (match.index > cursor) appendHighlighted(el, raw.slice(cursor, match.index), term);
+            const [rawUrl, tail] = splitTrailingPunctuation(match[0]);
+            const candidate = /^www\./i.test(rawUrl) ? `https://${rawUrl}` : rawUrl;
+            let parsed = null;
+            try {
+                const u = new URL(candidate);
+                if (u.protocol === 'http:' || u.protocol === 'https:') parsed = u;
+            } catch (_) { parsed = null; }
+            if (parsed && rawUrl) {
+                const link = document.createElement('a');
+                link.className = 'members-chat-link';
+                link.href = parsed.href;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                appendHighlighted(link, rawUrl, term);
+                el.append(link);
+                if (tail) appendHighlighted(el, tail, term);
+            } else {
+                appendHighlighted(el, match[0], term);
+            }
+            cursor = match.index + match[0].length;
+        }
+        if (cursor < raw.length) appendHighlighted(el, raw.slice(cursor), term);
+    }
+
+    function twoStepDelete(onConfirm, labelText = 'Delete', confirmText = 'Confirm delete') {
+        const wrap = document.createElement('div');
+        wrap.className = 'members-chat-delete';
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'members-chat-del-btn';
+        del.textContent = labelText;
+        del.dataset.agentId = 'members-chat-delete';
+        del.dataset.testid = 'members-chat-delete';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'members-chat-del-btn';
+        cancel.textContent = 'Cancel';
+        cancel.hidden = true;
+        const confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.className = 'members-chat-del-btn is-danger';
+        confirmBtn.textContent = confirmText;
+        confirmBtn.hidden = true;
+        confirmBtn.dataset.agentId = 'members-chat-confirm-delete';
+        confirmBtn.dataset.testid = 'members-chat-confirm-delete';
+        del.addEventListener('click', () => { del.hidden = true; cancel.hidden = false; confirmBtn.hidden = false; cancel.focus(); });
+        cancel.addEventListener('click', () => { del.hidden = false; cancel.hidden = true; confirmBtn.hidden = true; del.focus(); });
+        confirmBtn.addEventListener('click', () => withBusy(confirmBtn, onConfirm));
+        wrap.append(del, cancel, confirmBtn);
+        return wrap;
+    }
+
+    // ---- Hub Tab Switching ----
+    function switchHubTab(tabId) {
+        activeHubTab = tabId;
+        const map = [
+            ['topics', els.tabTopics, els.panelTopics],
+            ['notes', els.tabNotes, els.panelNotes],
+            ['calendar', els.tabCalendar, els.panelCalendar],
+            ['rbac', els.tabRbac, els.panelRbac]
+        ];
+        map.forEach(([id, btn, panel]) => {
+            const on = id === tabId;
+            if (btn) btn.setAttribute('aria-selected', String(on));
+            show(panel, on);
+        });
+        setMsg(els.chatMsg, '');
+        if (tabId === 'notes') loadNotesAndBriefs();
+        if (tabId === 'calendar') loadCalendarAndDirectory();
+        if (tabId === 'rbac' && isSuperAdminUserFlag) loadRbacUsers();
+    }
+    [els.tabTopics, els.tabNotes, els.tabCalendar, els.tabRbac].forEach(btn => {
+        if (btn) btn.addEventListener('click', () => switchHubTab(btn.dataset.hubTab));
+    });
+
+    // ---- Topics Chat ----
     function renderTopics() {
         els.topics.replaceChildren(...((status && status.topics) || []).map(t => {
             const b = document.createElement('button');
@@ -147,121 +381,21 @@
         meta.textContent = `${m.mine ? 'You' : m.authorName} · ${Number.isNaN(when.getTime()) ? '' : when.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}`;
         const text = document.createElement('p');
         text.className = 'members-chat-text';
-        renderMessageText(text, m.text, term); // pure DOM nodes + safe http/https anchors only
+        renderMessageText(text, m.text, term);
         li.append(meta, text);
-        if (canModerate) li.append(deleteControls(m.id));
+        if (canModerate) {
+            li.append(twoStepDelete(async () => {
+                try {
+                    await api(`/api/members-chat/${encodeURIComponent(m.id)}`, { method: 'DELETE', body: JSON.stringify({ confirmDelete: true }) });
+                    messages = messages.filter(x => x.id !== m.id);
+                    renderLog(false);
+                } catch (e) { setMsg(els.chatMsg, e.message, true); }
+            }));
+        }
         return li;
     }
 
-    // Two steps: Delete, then Confirm delete
-    function deleteControls(id) {
-        const wrap = document.createElement('div');
-        wrap.className = 'members-chat-delete';
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'members-chat-del-btn';
-        del.textContent = 'Delete';
-        del.setAttribute('aria-label', 'Delete this message');
-        del.dataset.agentId = 'members-chat-delete';
-        del.dataset.testid = 'members-chat-delete';
-        const confirmBtn = document.createElement('button');
-        confirmBtn.type = 'button';
-        confirmBtn.className = 'members-chat-del-btn is-danger';
-        confirmBtn.textContent = 'Confirm delete';
-        confirmBtn.hidden = true;
-        confirmBtn.dataset.agentId = 'members-chat-confirm-delete';
-        confirmBtn.dataset.testid = 'members-chat-confirm-delete';
-        const cancel = document.createElement('button');
-        cancel.type = 'button';
-        cancel.className = 'members-chat-del-btn';
-        cancel.textContent = 'Cancel';
-        cancel.hidden = true;
-        del.addEventListener('click', () => { del.hidden = true; confirmBtn.hidden = false; cancel.hidden = false; cancel.focus(); });
-        cancel.addEventListener('click', () => { del.hidden = false; confirmBtn.hidden = true; cancel.hidden = true; del.focus(); });
-        confirmBtn.addEventListener('click', () => withBusy(confirmBtn, async () => {
-            try {
-                await api(`/api/members-chat/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ confirmDelete: true }) });
-                messages = messages.filter(x => x.id !== id);
-                renderLog(false);
-            } catch (e) { setMsg(els.chatMsg, e.message, true); }
-        }));
-        wrap.append(del, cancel, confirmBtn);
-        return wrap;
-    }
-
-    // Search + clickable links: builds pure DOM nodes (text nodes, <mark>, and safe http/https <a target="_blank" rel="noopener noreferrer">)
-    let messages = [];
     const searchTerm = () => (els.search ? els.search.value.trim().toLowerCase() : '');
-
-    function appendHighlighted(parent, text, term) {
-        if (!text) return;
-        if (!term) { parent.append(document.createTextNode(text)); return; }
-        const lower = text.toLowerCase();
-        let i = 0;
-        let hit = lower.indexOf(term);
-        while (hit !== -1) {
-            if (hit > i) parent.append(document.createTextNode(text.slice(i, hit)));
-            const mark = document.createElement('mark');
-            mark.textContent = text.slice(hit, hit + term.length);
-            parent.append(mark);
-            i = hit + term.length;
-            hit = lower.indexOf(term, i);
-        }
-        if (i < text.length) parent.append(document.createTextNode(text.slice(i)));
-    }
-
-    function splitTrailingPunctuation(token) {
-        let urlPart = token;
-        let tail = '';
-        while (urlPart.length) {
-            if (/[.,!?;:]$/.test(urlPart)) {
-                tail = urlPart.slice(-1) + tail;
-                urlPart = urlPart.slice(0, -1);
-                continue;
-            }
-            if (urlPart.endsWith(')') && (urlPart.match(/\)/g) || []).length > (urlPart.match(/\(/g) || []).length) {
-                tail = ')' + tail;
-                urlPart = urlPart.slice(0, -1);
-                continue;
-            }
-            break;
-        }
-        return [urlPart, tail];
-    }
-
-    function renderMessageText(el, text, term) {
-        el.replaceChildren();
-        const urlPattern = /((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
-        let cursor = 0;
-        let match;
-        while ((match = urlPattern.exec(text)) !== null) {
-            if (match.index > cursor) appendHighlighted(el, text.slice(cursor, match.index), term);
-            const [rawUrl, tail] = splitTrailingPunctuation(match[0]);
-            const candidate = /^www\./i.test(rawUrl) ? `https://${rawUrl}` : rawUrl;
-            let parsed = null;
-            try {
-                const u = new URL(candidate);
-                if (u.protocol === 'http:' || u.protocol === 'https:') parsed = u;
-            } catch (_) {
-                parsed = null;
-            }
-            if (parsed && rawUrl) {
-                const link = document.createElement('a');
-                link.className = 'members-chat-link';
-                link.href = parsed.href;
-                link.target = '_blank';
-                link.rel = 'noopener noreferrer';
-                appendHighlighted(link, rawUrl, term);
-                el.append(link);
-                if (tail) appendHighlighted(el, tail, term);
-            } else {
-                appendHighlighted(el, match[0], term);
-            }
-            cursor = match.index + match[0].length;
-        }
-        if (cursor < text.length) appendHighlighted(el, text.slice(cursor), term);
-    }
-
     function renderLog(scrollToEnd) {
         const term = searchTerm();
         const shown = term
@@ -288,6 +422,471 @@
         } catch (e) { setMsg(els.chatMsg, e.message, true); }
     }
 
+    // ---- Notes & AI Brief + Personal Information Box ----
+    function renderBriefBox(container, text, emptyFallback) {
+        if (!container) return;
+        const body = String(text || '').trim();
+        if (!body) {
+            const p = document.createElement('p');
+            p.className = 'members-brief-empty';
+            p.textContent = emptyFallback;
+            container.replaceChildren(p);
+            return;
+        }
+        const pre = document.createElement('div');
+        pre.className = 'members-brief-text';
+        renderMessageText(pre, body);
+        container.replaceChildren(pre);
+    }
+
+    async function loadNotesAndBriefs() {
+        try {
+            const data = await api('/api/members-hub/notes');
+            const sa = data.superadminBrief || {};
+            if (els.saRawInput && typeof sa.rawNotes === 'string') els.saRawInput.value = sa.rawNotes;
+            renderBriefBox(els.saBriefDisplay, sa.sortedBrief, 'No SuperAdmin updates posted yet.');
+            if (els.saBriefMeta) {
+                els.saBriefMeta.textContent = sa.updatedAt
+                    ? `Updated ${formatDate(sa.updatedAt)} · ${sa.modelUsed || 'AI sorted'}`
+                    : 'AI-organised community brief';
+            }
+
+            const p = data.personalBox || {};
+            if (els.personalInput && typeof p.rawNotes === 'string') els.personalInput.value = p.rawNotes;
+            renderBriefBox(els.personalBriefDisplay, p.sortedBrief, 'Save notes or click "Sort with AI into Brief" to organise your personal information box.');
+            if (els.personalBriefMeta) {
+                els.personalBriefMeta.textContent = p.updatedAt
+                    ? `Saved ${formatDate(p.updatedAt)} · ${p.modelUsed || 'private'}`
+                    : 'Private to your account';
+            }
+        } catch (e) {
+            setMsg(els.chatMsg, e.message, true);
+        }
+    }
+
+    if (els.saSortBtn) {
+        els.saSortBtn.addEventListener('click', () => withBusy(els.saSortBtn, async () => {
+            const rawNotes = (els.saRawInput ? els.saRawInput.value : '').trim();
+            if (!rawNotes) { setMsg(els.chatMsg, 'Enter notes or updates to sort first.', true); return; }
+            setMsg(els.chatMsg, 'Sorting notes into AI Brief...');
+            try {
+                const res = await api('/api/members-hub/superadmin-brief', { method: 'POST', body: JSON.stringify({ rawNotes, sortWithAi: true }) });
+                renderBriefBox(els.saBriefDisplay, res.superadminBrief.sortedBrief, '');
+                if (els.saBriefMeta) els.saBriefMeta.textContent = `Updated just now · ${res.superadminBrief.modelUsed || 'AI sorted'}`;
+                setMsg(els.chatMsg, res.hadSecrets ? 'AI Brief updated (sensitive tokens were automatically scrubbed).' : 'SuperAdmin AI Brief updated for all members.');
+            } catch (e) { setMsg(els.chatMsg, e.message, true); }
+        }));
+    }
+
+    async function savePersonal(sortWithAi) {
+        const rawNotes = (els.personalInput ? els.personalInput.value : '').trim();
+        if (!rawNotes) { setMsg(els.chatMsg, 'Write your personal notes first.', true); return; }
+        setMsg(els.chatMsg, sortWithAi ? 'Organising your Personal Information Box with AI...' : 'Saving your notes...');
+        try {
+            const res = await api('/api/members-hub/personal-notes', { method: 'POST', body: JSON.stringify({ rawNotes, sortWithAi }) });
+            renderBriefBox(els.personalBriefDisplay, res.personalBox.sortedBrief, 'Notes saved without AI sorting yet.');
+            if (els.personalBriefMeta) els.personalBriefMeta.textContent = `Saved just now · ${res.personalBox.modelUsed || 'private'}`;
+            setMsg(els.chatMsg, res.hadSecrets ? 'Saved (sensitive secrets were automatically scrubbed).' : (sortWithAi ? 'Personal Information Box sorted with AI!' : 'Personal notes saved.'));
+        } catch (e) { setMsg(els.chatMsg, e.message, true); }
+    }
+    if (els.personalSaveBtn) els.personalSaveBtn.addEventListener('click', () => withBusy(els.personalSaveBtn, () => savePersonal(false)));
+    if (els.personalSortBtn) els.personalSortBtn.addEventListener('click', () => withBusy(els.personalSortBtn, () => savePersonal(true)));
+    if (els.personalClearBtn && els.personalConfirmClearBtn) {
+        els.personalClearBtn.addEventListener('click', () => {
+            show(els.personalClearBtn, false);
+            show(els.personalConfirmClearBtn, true);
+            els.personalConfirmClearBtn.focus();
+        });
+        els.personalConfirmClearBtn.addEventListener('click', () => withBusy(els.personalConfirmClearBtn, async () => {
+            try {
+                await api('/api/members-hub/personal-notes', { method: 'DELETE', body: JSON.stringify({ confirmDelete: true }) });
+                if (els.personalInput) els.personalInput.value = '';
+                renderBriefBox(els.personalBriefDisplay, '', 'Personal Information Box cleared.');
+                show(els.personalConfirmClearBtn, false);
+                show(els.personalClearBtn, true);
+                setMsg(els.chatMsg, 'Personal Information Box deleted.');
+            } catch (e) { setMsg(els.chatMsg, e.message, true); }
+        }));
+    }
+
+    // ---- Calendar, Appointments & Attached URL Messaging ----
+    function renderCalendarGrid() {
+        if (!els.calGrid || !els.calTitle) return;
+        const year = calCursor.getFullYear();
+        const month = calCursor.getMonth();
+        els.calTitle.textContent = calCursor.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' });
+        const aptDates = new Set(appointments.map(a => String(a.startAt || '').slice(0, 10)));
+        const firstDay = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+        const cells = [];
+        ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].forEach(d => {
+            const hd = document.createElement('div');
+            hd.className = 'members-cal-dow';
+            hd.textContent = d;
+            cells.push(hd);
+        });
+        for (let i = 0; i < firstDay; i++) cells.push(document.createElement('div'));
+        for (let day = 1; day <= daysInMonth; day++) {
+            const isoDay = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `members-cal-day${isoDay === selectedCalDay ? ' is-selected' : ''}${aptDates.has(isoDay) ? ' has-apt' : ''}`;
+            btn.textContent = String(day);
+            btn.addEventListener('click', () => {
+                selectedCalDay = isoDay;
+                if (els.aptDate) els.aptDate.value = isoDay;
+                renderCalendarGrid();
+            });
+            cells.push(btn);
+        }
+        els.calGrid.replaceChildren(...cells);
+        if (els.aptDate && !els.aptDate.value) els.aptDate.value = selectedCalDay;
+    }
+
+    function populateMemberSelects() {
+        const me = currentUser();
+        const peers = directoryMembers.filter(m => !me || m.uid !== me.uid);
+        if (els.aptInvitee) {
+            const prev = els.aptInvitee.value;
+            const opts = [];
+            const def = document.createElement('option');
+            def.value = '';
+            def.textContent = peers.length ? 'Select user to meet with...' : 'No other active members yet';
+            opts.push(def);
+            peers.forEach(p => {
+                const o = document.createElement('option');
+                o.value = p.uid;
+                o.textContent = `${p.displayName} (${p.roleLabel})`;
+                opts.push(o);
+            });
+            els.aptInvitee.replaceChildren(...opts);
+            if (prev) els.aptInvitee.value = prev;
+        }
+        if (els.dmTarget) {
+            const prev = els.dmTarget.value;
+            const opts = [];
+            appointments.forEach(a => {
+                const o = document.createElement('option');
+                o.value = `apt:${a.id}`;
+                o.textContent = `Appointment: ${a.title} (${a.organizerName} ↔ ${a.inviteeName})`;
+                opts.push(o);
+            });
+            peers.forEach(p => {
+                const o = document.createElement('option');
+                o.value = `peer:${p.uid}`;
+                o.textContent = `Direct Message: ${p.displayName} (${p.roleLabel})`;
+                opts.push(o);
+            });
+            if (!opts.length) {
+                const o = document.createElement('option');
+                o.value = '';
+                o.textContent = 'Select a member or appointment';
+                opts.push(o);
+            }
+            els.dmTarget.replaceChildren(...opts);
+            if (prev && [...opts].some(o => o.value === prev)) els.dmTarget.value = prev;
+        }
+    }
+
+    function renderAppointmentsList() {
+        if (!els.aptList) return;
+        if (!appointments.length) {
+            const li = document.createElement('li');
+            li.className = 'members-chat-empty';
+            li.textContent = 'No appointments scheduled yet.';
+            els.aptList.replaceChildren(li);
+            return;
+        }
+        els.aptList.replaceChildren(...appointments.map(a => {
+            const li = document.createElement('li');
+            li.className = 'members-apt-item';
+            const top = document.createElement('div');
+            top.className = 'members-apt-top';
+            const title = document.createElement('strong');
+            title.textContent = `${a.title} (${a.status})`;
+            const when = document.createElement('span');
+            when.className = 'members-apt-when';
+            when.textContent = `${new Date(a.startAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })} · ${a.durationMinutes}m`;
+            top.append(title, when);
+            const people = document.createElement('div');
+            people.className = 'members-apt-people';
+            people.textContent = `${a.organizerName} with ${a.inviteeName}`;
+            li.append(top, people);
+            if (a.meetingUrl) {
+                const link = document.createElement('a');
+                link.className = 'members-chat-link';
+                link.href = a.meetingUrl;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.textContent = a.meetingUrl;
+                li.append(link);
+            }
+            const actions = document.createElement('div');
+            actions.className = 'members-hub-btn-row';
+            const msgBtn = document.createElement('button');
+            msgBtn.type = 'button';
+            msgBtn.className = 'members-chat-del-btn';
+            msgBtn.textContent = 'Open Messages';
+            msgBtn.addEventListener('click', () => {
+                if (els.dmTarget) els.dmTarget.value = `apt:${a.id}`;
+                loadDirectMessages();
+                if (els.dmInput) els.dmInput.focus();
+            });
+            actions.append(msgBtn);
+            if (a.canRespond && a.status === 'pending') {
+                const acc = document.createElement('button');
+                acc.type = 'button';
+                acc.className = 'members-chat-del-btn';
+                acc.textContent = 'Accept';
+                acc.addEventListener('click', () => respondAppointment(a.id, 'accepted'));
+                const dec = document.createElement('button');
+                dec.type = 'button';
+                dec.className = 'members-chat-del-btn';
+                dec.textContent = 'Decline';
+                dec.addEventListener('click', () => respondAppointment(a.id, 'declined'));
+                actions.append(acc, dec);
+            }
+            if (a.canDelete) {
+                actions.append(twoStepDelete(() => deleteAppointmentById(a.id)));
+            }
+            li.append(actions);
+            return li;
+        }));
+    }
+
+    async function respondAppointment(id, nextStatus) {
+        try {
+            await api(`/api/members-hub/appointments/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
+            await loadCalendarAndDirectory();
+        } catch (e) { setMsg(els.chatMsg, e.message, true); }
+    }
+
+    async function deleteAppointmentById(id) {
+        try {
+            await api(`/api/members-hub/appointments/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ confirmDelete: true }) });
+            appointments = appointments.filter(x => x.id !== id);
+            renderCalendarGrid();
+            renderAppointmentsList();
+            populateMemberSelects();
+        } catch (e) { setMsg(els.chatMsg, e.message, true); }
+    }
+
+    function parseTargetValue() {
+        const val = els.dmTarget ? els.dmTarget.value : '';
+        if (val.startsWith('apt:')) return { appointmentId: val.slice(4) };
+        if (val.startsWith('peer:')) return { peerUid: val.slice(5) };
+        return null;
+    }
+
+    function renderDirectMessages() {
+        if (!els.dmLog) return;
+        if (!directMessages.length) {
+            const empty = document.createElement('li');
+            empty.className = 'members-chat-empty';
+            empty.textContent = 'No messages yet. Share a note or https:// URL below (document uploads are disabled).';
+            els.dmLog.replaceChildren(empty);
+            return;
+        }
+        els.dmLog.replaceChildren(...directMessages.map(m => {
+            const li = document.createElement('li');
+            li.className = `members-chat-item${m.mine ? ' is-mine' : ''}`;
+            const meta = document.createElement('div');
+            meta.className = 'members-chat-meta';
+            meta.textContent = `${m.mine ? 'You' : m.senderName} · ${new Date(m.createdAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}`;
+            const p = document.createElement('p');
+            p.className = 'members-chat-text';
+            renderMessageText(p, m.text);
+            li.append(meta, p);
+            if (m.canDelete) {
+                li.append(twoStepDelete(async () => {
+                    try {
+                        await api(`/api/members-hub/messages/${encodeURIComponent(m.id)}`, { method: 'DELETE', body: JSON.stringify({ confirmDelete: true }) });
+                        directMessages = directMessages.filter(x => x.id !== m.id);
+                        renderDirectMessages();
+                    } catch (e) { setMsg(els.chatMsg, e.message, true); }
+                }));
+            }
+            return li;
+        }));
+        els.dmLog.scrollTop = els.dmLog.scrollHeight;
+    }
+
+    async function loadDirectMessages() {
+        const target = parseTargetValue();
+        if (!target) { directMessages = []; renderDirectMessages(); return; }
+        const qs = target.appointmentId ? `appointmentId=${encodeURIComponent(target.appointmentId)}` : `peerUid=${encodeURIComponent(target.peerUid)}`;
+        try {
+            const data = await api(`/api/members-hub/messages?${qs}`);
+            directMessages = Array.isArray(data.messages) ? data.messages : [];
+            renderDirectMessages();
+        } catch (e) { setMsg(els.chatMsg, e.message, true); }
+    }
+
+    async function loadCalendarAndDirectory() {
+        try {
+            const [dirRes, aptRes] = await Promise.all([
+                api('/api/members-hub/directory'),
+                api('/api/members-hub/appointments')
+            ]);
+            directoryMembers = Array.isArray(dirRes.members) ? dirRes.members : [];
+            appointments = Array.isArray(aptRes.appointments) ? aptRes.appointments : [];
+            populateMemberSelects();
+            renderCalendarGrid();
+            renderAppointmentsList();
+            await loadDirectMessages();
+        } catch (e) { setMsg(els.chatMsg, e.message, true); }
+    }
+
+    if (els.calPrevBtn) els.calPrevBtn.addEventListener('click', () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); renderCalendarGrid(); });
+    if (els.calNextBtn) els.calNextBtn.addEventListener('click', () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); renderCalendarGrid(); });
+    if (els.dmTarget) els.dmTarget.addEventListener('change', loadDirectMessages);
+
+    if (els.aptForm) {
+        els.aptForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            withBusy(els.aptCreateBtn, async () => {
+                setMsg(els.chatMsg, '');
+                const inviteeUid = els.aptInvitee ? els.aptInvitee.value : '';
+                const title = (els.aptTitle ? els.aptTitle.value : '').trim();
+                const d = els.aptDate ? els.aptDate.value : selectedCalDay;
+                const t = els.aptTime ? els.aptTime.value : '10:00';
+                const startIso = new Date(`${d}T${t}`).toISOString();
+                const durationMinutes = Number(els.aptDuration ? els.aptDuration.value : 30) || 30;
+                const meetingUrl = (els.aptUrl ? els.aptUrl.value : '').trim();
+                try {
+                    const res = await api('/api/members-hub/appointments', {
+                        method: 'POST',
+                        body: JSON.stringify({ inviteeUid, title, startAt: startIso, durationMinutes, meetingUrl })
+                    });
+                    if (els.aptTitle) els.aptTitle.value = '';
+                    if (els.aptUrl) els.aptUrl.value = '';
+                    await loadCalendarAndDirectory();
+                    if (els.dmTarget && res.appointment) els.dmTarget.value = `apt:${res.appointment.id}`;
+                    await loadDirectMessages();
+                    setMsg(els.chatMsg, 'Appointment booked!');
+                } catch (err) { setMsg(els.chatMsg, err.message, true); }
+            });
+        });
+    }
+
+    if (els.dmPanel) {
+        ['dragenter', 'dragover', 'drop'].forEach(evt => els.dmPanel.addEventListener(evt, (e) => {
+            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (evt === 'drop') setMsg(els.chatMsg, 'Document uploads are prohibited. Share https:// URLs instead.', true);
+            }
+        }));
+    }
+
+    if (els.dmForm) {
+        els.dmForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = (els.dmInput ? els.dmInput.value : '').trim();
+            const target = parseTargetValue();
+            if (!text || !target) return;
+            withBusy(els.dmSendBtn, async () => {
+                try {
+                    await api('/api/members-hub/messages', { method: 'POST', body: JSON.stringify({ ...target, text }) });
+                    if (els.dmInput) els.dmInput.value = '';
+                    setMsg(els.chatMsg, '');
+                    await loadDirectMessages();
+                } catch (err) { setMsg(els.chatMsg, err.message, true); }
+            });
+        });
+    }
+
+    // ---- SuperAdmin RBAC & Role Powers ----
+    function renderRbacUsers() {
+        if (!els.rbacList || !els.rbacAuditList) return;
+        const term = (els.rbacSearch ? els.rbacSearch.value : '').trim().toLowerCase();
+        const users = (rbacData.users || []).filter(u => !term || u.displayName.toLowerCase().includes(term) || u.email.toLowerCase().includes(term));
+
+        els.rbacList.replaceChildren(...users.map(u => {
+            const li = document.createElement('li');
+            li.className = 'members-rbac-item';
+            const info = document.createElement('div');
+            info.className = 'members-rbac-info';
+            const nameEl = document.createElement('strong');
+            nameEl.textContent = u.displayName;
+            const mailEl = document.createElement('span');
+            mailEl.className = 'members-rbac-email';
+            mailEl.textContent = `${u.email} · ${u.isFoundingSuperAdmin ? 'Founding SuperAdmin' : u.classification}`;
+            info.append(nameEl, mailEl);
+
+            const controls = document.createElement('div');
+            controls.className = 'members-hub-btn-row';
+            const sel = document.createElement('select');
+            sel.className = 'members-rbac-select';
+            sel.disabled = u.isFoundingSuperAdmin;
+            sel.setAttribute('aria-label', `Role for ${u.displayName}`);
+            [['supporter', 'Supporter'], ['admin', 'Admin'], ['superadmin', 'SuperAdmin']].forEach(([val, label]) => {
+                const o = document.createElement('option');
+                o.value = val;
+                o.textContent = label;
+                sel.append(o);
+            });
+            sel.value = u.role;
+
+            const applyBtn = document.createElement('button');
+            applyBtn.type = 'button';
+            applyBtn.className = 'members-chat-del-btn';
+            applyBtn.textContent = 'Update Role';
+            applyBtn.disabled = u.isFoundingSuperAdmin;
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'members-chat-del-btn';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.hidden = true;
+            const confirmBtn = document.createElement('button');
+            confirmBtn.type = 'button';
+            confirmBtn.className = 'members-chat-del-btn is-danger';
+            confirmBtn.textContent = 'Confirm Role';
+            confirmBtn.hidden = true;
+
+            applyBtn.addEventListener('click', () => { applyBtn.hidden = true; cancelBtn.hidden = false; confirmBtn.hidden = false; cancelBtn.focus(); });
+            cancelBtn.addEventListener('click', () => { applyBtn.hidden = false; cancelBtn.hidden = true; confirmBtn.hidden = true; });
+            confirmBtn.addEventListener('click', () => withBusy(confirmBtn, async () => {
+                try {
+                    const res = await api('/api/rbac/role', {
+                        method: 'POST',
+                        body: JSON.stringify({ targetUid: u.uid, role: sel.value, confirmRoleChange: true })
+                    });
+                    setMsg(els.chatMsg, `Updated ${res.user.displayName} to ${res.user.classification}.`);
+                    await loadRbacUsers();
+                } catch (e) { setMsg(els.chatMsg, e.message, true); }
+            }));
+            controls.append(sel, applyBtn, cancelBtn, confirmBtn);
+            li.append(info, controls);
+            return li;
+        }));
+
+        const audits = rbacData.auditLogs || [];
+        if (!audits.length) {
+            const li = document.createElement('li');
+            li.className = 'members-chat-empty';
+            li.textContent = 'No role changes recorded yet.';
+            els.rbacAuditList.replaceChildren(li);
+        } else {
+            els.rbacAuditList.replaceChildren(...audits.map(a => {
+                const li = document.createElement('li');
+                li.className = 'members-rbac-audit-item';
+                li.textContent = `${a.targetEmail || a.targetUid}: ${a.previousRole} -> ${a.newRole} by ${a.actorEmail} (${formatDate(a.createdAt)})`;
+                return li;
+            }));
+        }
+    }
+
+    async function loadRbacUsers() {
+        try {
+            rbacData = await api('/api/rbac/users');
+            renderRbacUsers();
+        } catch (e) { setMsg(els.chatMsg, e.message, true); }
+    }
+    if (els.rbacSearch) els.rbacSearch.addEventListener('input', renderRbacUsers);
+
+    // ---- Dialog Open / Close & Topic Search ----
     if (els.search) {
         els.search.addEventListener('input', () => renderLog(false));
         els.search.addEventListener('keydown', (e) => { if (e.key === 'Escape' && els.search.value) { e.preventDefault(); e.stopPropagation(); els.search.value = ''; renderLog(true); } });
@@ -296,10 +895,15 @@
     els.chat.addEventListener('click', () => {
         setMsg(els.chatMsg, '');
         renderTopics();
+        switchHubTab('topics');
         els.dialog.showModal();
         loadMessages(true);
         clearInterval(pollTimer);
-        pollTimer = setInterval(() => { if (els.dialog.open && !document.hidden) loadMessages(false); }, 10000);
+        pollTimer = setInterval(() => {
+            if (!els.dialog.open || document.hidden) return;
+            if (activeHubTab === 'topics') loadMessages(false);
+            if (activeHubTab === 'calendar') loadDirectMessages();
+        }, 10000);
     });
     els.dialog.addEventListener('close', () => { clearInterval(pollTimer); pollTimer = null; });
 
@@ -325,5 +929,6 @@
         await loadStatus();
         if (!returnHandled && currentUser()) { returnHandled = true; await handleReturn(); }
     });
+    loadPublicConfig();
     render();
 })();

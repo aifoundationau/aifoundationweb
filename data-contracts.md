@@ -797,6 +797,58 @@ Control characters are stripped and the text trimmed before the length check. Bo
 ```
 Rate limit: one message per member every 3 seconds. Stored as `{ topic, text, authorUid, authorName, createdAt, tag: "aifoundation", businessId: "#aifoundation" }`; `authorUid` is never sent to browsers.
 
+#### University Special Access Code (`POST /api/membership/verify-access-code` & `POST /api/membership/redeem-access-code`)
+- Compares supplied `accessCode` against server environment variable `SPECIAL_ACCESS_CODE` (set in Vercel; **university students and staff only**) using SHA-256 + `crypto.timingSafeEqual` with brute-force rate limiting (5 failures/60s).
+- Verified Google-authenticated callers unlock `aifoundation_members/{uid}` (`status: "access_code"`, `accessGrantType: "university_student_staff"`) without viewing or opening Stripe Checkout.
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["accessCode"],
+  "properties": {
+    "accessCode": { "type": "string", "minLength": 1, "maxLength": 120 }
+  }
+}
+```
+
+#### SuperAdmin AI Brief & Member Personal Information Box (`POST /api/members-hub/superadmin-brief`, `POST /api/members-hub/personal-notes`, `DELETE /api/members-hub/personal-notes`)
+- Secret patterns (`AIza...`, `sk_...`, `whsec_...`, JWTs, PEM keys, passwords) are scrubbed to `[REDACTED_SECRET]` prior to `@google/genai` sorting (`gemini-3.5-flash-lite` with deterministic fallback) or Firestore persistence in `aifoundation_member_briefs/superadmin_global` and `aifoundation_member_notes/{uid}`. Clearing notes requires `{ "confirmDelete": true }`.
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rawNotes"],
+  "properties": {
+    "rawNotes": { "type": "string", "minLength": 1, "maxLength": 8000 },
+    "sortWithAi": { "type": "boolean" }
+  }
+}
+```
+
+#### Member Calendar Appointments & URL-Only Messaging (`/api/members-hub/appointments`, `/api/members-hub/messages`)
+- Stored in `aifoundation_member_appointments/{id}` and `aifoundation_member_messages/{id}` (`tag: "aifoundation"`, `businessId: "#aifoundation"`). Document/file uploads (`file`, `files`, `attachment`, `attachments`, `document`, `hasUploads`, `data:...;base64,`) are strictly rejected (`400`), while `http://` / `https://` / `www.` links are permitted and rendered safely.
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["inviteeUid", "title", "startAt"],
+  "properties": {
+    "inviteeUid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{3,128}$" },
+    "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+    "startAt": { "type": "string", "format": "date-time" },
+    "durationMinutes": { "type": "integer", "minimum": 15, "maximum": 240 },
+    "meetingUrl": { "type": "string", "maxLength": 500 },
+    "notes": { "type": "string", "maxLength": 1000 }
+  }
+}
+```
+
+#### Dynamic RBAC Role Powers (`GET /api/rbac/users`, `POST /api/rbac/role`, `aifoundation_rbac_audit/{id}`)
+- All new Google registrants initialize strictly as `role: "supporter"`. Founding SuperAdmins (`isFoundingSuperAdminUser`) cannot be demoted. SuperAdmins can grant/update roles (`supporter | admin | superadmin`) via `{ targetUid, role, confirmRoleChange: true }` (`additionalProperties: false`), updating `users/{uid}` and `admins/admin_emails` and logging an immutable audit record in `aifoundation_rbac_audit`.
+
 #### Contact Us — Sign In to Talk to David & Customer Enquiries Chat (`#contactChatForm` -> `POST /api/chat/send`)
 - **No Email Client (`mailto:`)**: Legacy `mailto:support@aifoundation.net.au` form submissions are removed from Contact Us and Services enquiry buttons.
 - **Sign In & Direct Chat Flow**:
