@@ -136,7 +136,7 @@ A.8.25-8.28 Secure development & coding .......... MEETS CRITERIA
        Evidence: Zod .strict() schemas on all inputs; zero innerHTML in public/membership.js (asserted by
        tests); links rendered with rel="noopener noreferrer".
 A.8.29 Security testing .......................... MEETS CRITERIA
-       Evidence: npm test (node:test) - 151/151 passed on 2026-12-03; firestore rules emulator suite
+       Evidence: npm test (node:test) - 154/154 passed on 2026-12-04; firestore rules emulator suite
        157/157 passed.
 A.8.31 Separation of environments ................ MEETS CRITERIA (local dev port 3004 vs Vercel production; Stripe test/live keys)
 A.8.32 Change management ......................... MEETS CRITERIA (Git commits to main after full test pass)
@@ -168,3 +168,22 @@ A.8.34 Protection during audit testing ........... NOT AFFECTED (no production a
               section-david navigation, and dispatched firebaseAuthChanged synchronously in public/firebase-client.js
               so signed-in users open Chat with David directly without re-authenticating.
             Controls verified: A.5.15, A.8.5, A.8.29.
+2026-12-04  Members Hub UI simplification verified:
+            - Removed RBAC & Roles tab/panel from Members Hub dialog (index.html, projects.html, membership.js,
+              style.css); backend RBAC enforcement (rbac.js, /api/rbac/*, firestore.rules, aifoundation_rbac_audit)
+              remains intact.
+            Controls verified: A.5.2, A.5.15, A.5.18, A.8.2, A.8.29.
+2026-12-04  Members Club single Updates & AI Brief, confirmed public Topics feed & bi-directional match messaging:
+            - Unified Members Hub to one Updates & AI Brief box per user; publishing to public Topics Chat rows
+              requires explicit { confirmSubmit: true } (TopicPublishSchema) with secret redaction and upload block.
+            - AI categorizes each update into 1-5 topic tags; bi-directional project_match_notice messages in
+              aifoundation_member_messages inform both matched users (scoped by notifyForUid, zero emails/secrets).
+            - Author/admin deletion of published topics and match notices requires { confirmDelete: true }.
+            - Removed manual Short Title input, Save Draft, and Preview buttons; Updates & AI Brief keeps only
+              Submit to Topics Chat (2-step { confirmSubmit: true }) and 2-step Delete Notes ({ confirmDelete: true }).
+            - Separated Calendar (#membersPanelCalendar) and Messages (#membersPanelMessages) into distinct tabs
+              in Members Hub (index.html, projects.html, membership.js); upload blocking and auth checks unchanged.
+            - Reordered Members Hub tabs to Updates & AI Brief -> Topics Chat -> Messages, added multi-user group
+              message threads (/api/members-hub/threads, participant isolation enforced server-side), and added
+              Set up Calendar Meeting button in Messages supporting multi-user inviteeUids.
+            Controls verified: A.5.14, A.5.15, A.5.34, A.8.3, A.8.7, A.8.10, A.8.11, A.8.25-8.28, A.8.29.

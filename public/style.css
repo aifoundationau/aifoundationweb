@@ -8303,20 +8303,18 @@ body.dark-mode .members-chat-link, [data-theme="dark"] .members-chat-link { colo
 .members-cal-day.has-apt { box-shadow: inset 0 -3px 0 #10b981; }
 .members-apt-form { display: flex; flex-direction: column; gap: 8px; }
 .members-apt-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.members-apt-row > *, .members-msg-target, .members-hub-search-input, .members-rbac-select {
+.members-apt-row > *, .members-msg-target, .members-hub-search-input {
   flex: 1 1 140px; min-width: 0; min-height: 40px; padding: 8px 10px; border-radius: 10px;
   border: 1px solid rgba(100, 116, 139, 0.35); background: var(--card-bg); color: var(--text-main); font: inherit; font-size: 0.9rem; box-sizing: border-box;
 }
-.members-apt-list, .members-rbac-list, .members-rbac-audit { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.members-apt-item, .members-rbac-item {
+.members-apt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.members-apt-item {
   display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px;
   background: var(--card-bg); border: 1px solid rgba(100, 116, 139, 0.2); font-size: 0.88rem;
 }
 .members-apt-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
-.members-apt-when, .members-apt-people, .members-rbac-email, .members-rbac-audit-item { font-size: 0.8rem; color: var(--text-muted); }
+.members-apt-when, .members-apt-people { font-size: 0.8rem; color: var(--text-muted); }
 .members-dm-log { min-height: 140px; max-height: 220px; border: 1px solid rgba(100, 116, 139, 0.2); border-radius: 10px; background: var(--card-bg); }
-.members-rbac-info { display: flex; flex-direction: column; gap: 2px; }
-.members-rbac-subhead { margin: 6px 0 0; font-size: 0.88rem; }
 .members-hub-input {
   width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 12px; border-radius: 10px;
   border: 1px solid rgba(100, 116, 139, 0.35); background: var(--card-bg); color: var(--text-main); font: inherit; font-size: 0.9rem;
@@ -8363,6 +8361,56 @@ body.dark-mode .members-chat-link, [data-theme="dark"] .members-chat-link { colo
 .members-sa-card-body[hidden] { display: none; }
 .members-sa-editor-box { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .members-sa-editor-box[hidden] { display: none; }
+.members-match-inbox {
+  margin: 10px 18px 0; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.08);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.members-match-inbox[hidden] { display: none; }
+.members-match-inbox-head { font-size: 0.86rem; font-weight: 700; color: #047857; display: flex; align-items: center; gap: 6px; }
+.members-match-inbox-item {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px;
+  background: var(--card-bg); border: 1px solid rgba(100, 116, 139, 0.2); font-size: 0.84rem;
+}
+.members-topic-pills-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.members-topic-pills-row[hidden] { display: none; }
+.members-topic-tag {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 600; background: rgba(0, 78, 204, 0.1); color: var(--primary);
+}
+.members-topic-row {
+  list-style: none; border: 1px solid rgba(100, 116, 139, 0.24); border-radius: 12px;
+  background: var(--card-bg); overflow: hidden;
+}
+.members-topic-row-toggle {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 48px;
+  border: 0; background: transparent; color: var(--text-main); font: inherit; text-align: left; cursor: pointer;
+}
+.members-topic-row-toggle:hover { background: rgba(0, 78, 204, 0.05); }
+.members-topic-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.members-topic-row-title { font-size: 0.94rem; font-weight: 700; overflow-wrap: anywhere; }
+.members-topic-row-meta { font-size: 0.78rem; color: var(--text-muted); }
+.members-topic-row-body {
+  padding: 10px 12px 12px; border-top: 1px solid rgba(100, 116, 139, 0.18);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.members-topic-row-body[hidden] { display: none; }
+.members-topic-replies {
+  list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px dashed rgba(100, 116, 139, 0.25);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.members-topic-reply-item {
+  padding: 8px 10px; border-radius: 8px; background: rgba(148, 163, 184, 0.08); font-size: 0.86rem;
+}
+.is-confirm-submit { background: #059669 !important; border-color: #059669 !important; }
+.members-invitee-picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.members-invitee-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid rgba(100, 116, 139, 0.3); background: var(--card-bg); font-size: 0.8rem; cursor: pointer;
+}
+.members-invitee-chip input { margin: 0; }
+body.dark-mode .members-match-inbox-head, [data-theme="dark"] .members-match-inbox-head { color: #6ee7b7; }
+body.dark-mode .members-topic-tag, [data-theme="dark"] .members-topic-tag { color: #93c5fd; background: rgba(59, 130, 246, 0.2); }
 body.dark-mode .membership-access-badge, [data-theme="dark"] .membership-access-badge { color: #6ee7b7; background: rgba(16, 185, 129, 0.2); }
 body.dark-mode .members-sa-expand-hint, [data-theme="dark"] .members-sa-expand-hint,
 body.dark-mode .members-similar-heading, [data-theme="dark"] .members-similar-heading,

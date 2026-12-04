@@ -812,34 +812,34 @@ Rate limit: one message per member every 3 seconds. Stored as `{ topic, text, au
 }
 ```
 
-#### SuperAdmin Updates & AI Brief + Member Updates & AI Brief / Project Matching (`POST|DELETE /api/members-hub/superadmin-brief`, `GET /api/members-hub/notes`, `POST|DELETE /api/members-hub/personal-notes`)
-- Secret patterns (`AIza...`, `sk_...`, `whsec_...`, JWTs, PEM keys, passwords) are scrubbed to `[REDACTED_SECRET]` prior to `@google/genai` sorting (`gemini-3.5-flash-lite` with deterministic fallback) or Firestore persistence in `aifoundation_member_briefs/{briefId}` (`superadmin_global` and `brief_<ts>_<rand>`) and `aifoundation_member_notes/{uid}`.
-- **Collapsible SuperAdmin Briefs**: `superadminBriefs` lists `{ id, shortTitle, sortedBrief, updatedAt, updatedBy, modelUsed }` (never `rawNotes` for non-SuperAdmins), collapsed on load to `shortTitle`. SuperAdmin deletion requires `DELETE /api/members-hub/superadmin-brief/:id` with `{ "confirmDelete": true }`. Clearing user updates requires `{ "confirmDelete": true }`.
-- **Cross-Member Project Matching (`similarProjects`)**: Comparing active members' redacted updates (`findSimilarMemberProjects`) uses opaque candidate IDs (`C1..C8`) with strict JSON schema `AiProjectMatchesSchema` (falling back deterministically), returning only `{ peerUid, displayName, roleLabel, projectSummary, modelUsed }` — never emails, secrets, or uninvited direct messages (user confirms `"Yes, message <Name>"` before opening messaging).
+#### Single Member Updates & AI Brief, Confirmed Public Topic Rows & Bi-Directional Match Messaging (`GET|POST /api/members-hub/topics-feed`, `POST /api/members-hub/topics-feed/:id/replies`, `DELETE /api/members-hub/topics-feed/:id`, `DELETE /api/members-hub/match-notifications/:id`, `GET /api/members-hub/notes`, `POST|DELETE /api/members-hub/personal-notes`)
+- Secret patterns (`AIza...`, `sk_...`, `whsec_...`, JWTs, PEM keys, passwords) are scrubbed to `[REDACTED_SECRET]` prior to `@google/genai` sorting & multi-topic categorization (`gemini-3.5-flash-lite` with deterministic fallback) or Firestore persistence in `aifoundation_member_notes/{uid}` and `aifoundation_member_chat/{topicId}`.
+- **Confirmed Submission -> Collapsed Public Topic Rows**: Every user has one `Updates & AI Brief` box. Publishing requires `{ "confirmSubmit": true, "rawNotes": "..." }` (`additionalProperties: false`, uploads rejected). AI always creates the `shortTitle`, categorizes each update into 1–5 topics (`categories`), collapses the brief, and publishes it as a row in **Topics Chat** (`kind: "user_topic_update"`). Deleting a published topic or clearing notes requires `{ "confirmDelete": true }`.
+- **Bi-Directional Similar Project / Topic Match Messages**: Upon confirmed submission, active peers working on similar projects or AI-categorized topics are matched (`AiProjectMatchesSchema` with opaque `C1..C8` IDs + deterministic fallback), and **both** users receive a `project_match_notice` message in `aifoundation_member_messages` (scoped by `notifyForUid`, zero emails or secrets exposed) informing each of the other user's update.
 ```json
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["rawNotes"],
+  "required": ["rawNotes", "confirmSubmit"],
   "properties": {
-    "title": { "type": "string", "maxLength": 120 },
     "rawNotes": { "type": "string", "minLength": 1, "maxLength": 8000 },
-    "sortWithAi": { "type": "boolean" }
+    "confirmSubmit": { "const": true }
   }
 }
 ```
 
-#### Member Calendar Appointments & URL-Only Messaging (`/api/members-hub/appointments`, `/api/members-hub/messages`)
-- Stored in `aifoundation_member_appointments/{id}` and `aifoundation_member_messages/{id}` (`tag: "aifoundation"`, `businessId: "#aifoundation"`). Document/file uploads (`file`, `files`, `attachment`, `attachments`, `document`, `hasUploads`, `data:...;base64,`) are strictly rejected (`400`), while `http://` / `https://` / `www.` links are permitted and rendered safely.
+#### Member Multi-User Message Threads & Calendar Meetings (`/api/members-hub/threads`, `/api/members-hub/threads/:id/participants`, `/api/members-hub/appointments`, `/api/members-hub/messages`)
+- Stored in `aifoundation_member_appointments/{id}` (supporting multi-user `inviteeUids` and `inviteeNames`) and `aifoundation_member_messages/{id}` (multi-user thread descriptors `kind: "member_thread"` with `participantUids` up to 25 members, plus thread/DM/meeting messages with `tag: "aifoundation"`, `businessId: "#aifoundation"`). Document/file uploads (`file`, `files`, `attachment`, `attachments`, `document`, `hasUploads`, `data:...;base64,`) are strictly rejected (`400`), while `http://` / `https://` / `www.` links are permitted and rendered safely.
 ```json
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["inviteeUid", "title", "startAt"],
+  "required": ["title", "startAt"],
   "properties": {
     "inviteeUid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{3,128}$" },
+    "inviteeUids": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]{3,128}$" } },
     "title": { "type": "string", "minLength": 2, "maxLength": 120 },
     "startAt": { "type": "string", "format": "date-time" },
     "durationMinutes": { "type": "integer", "minimum": 15, "maximum": 240 },

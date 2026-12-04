@@ -198,6 +198,98 @@ test('Updates & AI Brief: AI client compares updates against peer excerpts and r
     assert.equal(reloaded.similarProjects[0].projectSummary, 'Pat is building a Khmer farmer AI assistant and soil sensor kit in Cambodia.');
 });
 
+test('Topics feed: confirmed update is categorized into multiple AI topics, made public in rows, supports replies and 2-step delete', async () => {
+    const aiClient = {
+        interactions: {
+            async create(p) {
+                if (/CATEGORIZE_UPDATE:/.test(p.input)) {
+                    return {
+                        output_text: '{"shortTitle":"Khmer Solar Crop Drone Capstone","topics":["Cambodia AI Centre","Student Collaboration","Agriculture AI","Robotics & Energy"]}'
+                    };
+                }
+                if (/CANDIDATES:/.test(p.input)) return { output_text: '{"matches":[]}' };
+                return { output_text: 'PROFILE & FOCUS\n- Solar crop drone capstone in Cambodia' };
+            }
+        }
+    };
+    const { svc, advance } = service({ aiClient });
+    await withMembers(svc);
+
+    await assert.rejects(
+        svc.publishUserTopicUpdate(student, { rawNotes: 'Need confirmSubmit' }),
+        e => e.statusCode === 400
+    );
+    await assert.rejects(
+        svc.publishUserTopicUpdate(student, { rawNotes: 'No uploads', confirmSubmit: true, file: 'deck.pdf' }),
+        e => e.statusCode === 400
+    );
+
+    const pub = await svc.publishUserTopicUpdate(student, {
+        rawNotes: 'Student capstone building solar drone vision for Khmer farmers in Cambodia',
+        confirmSubmit: true
+    });
+    assert.equal(pub.publishedTopic.shortTitle, 'Khmer Solar Crop Drone Capstone');
+    assert.deepEqual(pub.publishedTopic.categories, ['Cambodia AI Centre', 'Student Collaboration', 'Agriculture AI', 'Robotics & Energy']);
+    assert.equal(pub.personalBox.published, true);
+
+    const feed = await svc.listPublishedTopics(peer);
+    assert.equal(feed.topics.length, 1);
+    assert.equal(feed.topics[0].shortTitle, 'Khmer Solar Crop Drone Capstone');
+    assert.equal(feed.availableCategories.length, 4);
+
+    advance(4000);
+    await assert.rejects(
+        svc.postTopicReply(peer, pub.publishedTopic.id, { text: 'doc', attachment: 'a.pdf' }),
+        e => e.statusCode === 400
+    );
+    const reply = await svc.postTopicReply(peer, pub.publishedTopic.id, { text: 'Great project! See https://aifoundation.net.au' });
+    assert.equal(reply.mine, true);
+    assert.equal((await svc.listPublishedTopics(student)).topics[0].replyCount, 1);
+
+    await assert.rejects(svc.deletePublishedTopic(peer, pub.publishedTopic.id, { confirmDelete: true }), e => e.statusCode === 403);
+    await assert.rejects(svc.deletePublishedTopic(student, pub.publishedTopic.id, {}), e => e.statusCode === 400);
+    assert.deepEqual(await svc.deletePublishedTopic(student, pub.publishedTopic.id, { confirmDelete: true }), { deleted: pub.publishedTopic.id });
+    assert.equal((await svc.listPublishedTopics(peer)).topics.length, 0);
+});
+
+test('Topics feed: confirming an update with similar projects informs BOTH users by message without leaking emails or secrets', async () => {
+    const { svc, firebase, advance } = service();
+    firebase.cols.set('users', new Map([
+        [student.uid, { displayName: 'Sam', email: student.email }],
+        [peer.uid, { displayName: 'Pat', email: peer.email }]
+    ]));
+    await withMembers(svc);
+
+    await svc.publishUserTopicUpdate(peer, {
+        rawNotes: 'Cambodia Khmer agriculture farmer chatbot student project api_key=hidden_secret_999',
+        confirmSubmit: true
+    });
+    advance(4000);
+
+    const pub = await svc.publishUserTopicUpdate(student, {
+        rawNotes: 'Building Khmer agriculture drone AI in Cambodia for university students',
+        confirmSubmit: true
+    });
+    assert.equal(pub.notifiedPeers.length, 1);
+    assert.equal(pub.notifiedPeers[0].peerUid, peer.uid);
+    assert.equal(pub.matchNotifications.length, 1, 'submitting user receives match message');
+
+    const peerFeed = await svc.listPublishedTopics(peer);
+    assert.equal(peerFeed.matchNotifications.length, 1, 'matched peer ALSO receives match message');
+    assert.match(peerFeed.matchNotifications[0].text, /Sam/);
+    assert.doesNotMatch(JSON.stringify(peerFeed.matchNotifications), /@|hidden_secret_999/);
+
+    const studentDm = await svc.listMemberMessages(student, { peerUid: peer.uid });
+    const peerDm = await svc.listMemberMessages(peer, { peerUid: student.uid });
+    assert.equal(studentDm.length, 1, 'student sees only their own match notice in DM thread');
+    assert.equal(peerDm.length, 1, 'peer sees only their own match notice in DM thread');
+    assert.notEqual(studentDm[0].id, peerDm[0].id);
+
+    await assert.rejects(svc.dismissMatchNotification(student, peerFeed.matchNotifications[0].id, { confirmDelete: true }), e => e.statusCode === 403);
+    assert.deepEqual(await svc.dismissMatchNotification(peer, peerFeed.matchNotifications[0].id, { confirmDelete: true }), { deleted: peerFeed.matchNotifications[0].id });
+    assert.equal((await svc.listPublishedTopics(peer)).matchNotifications.length, 0);
+});
+
 test('redactSecrets and extractUrls', () => {
     assert.equal(redactSecrets('key AIza' + 'A'.repeat(30)).hadSecrets, true);
     assert.deepEqual(extractUrls('see www.example.com and https://a.b/c. javascript:alert(1)'), ['https://www.example.com/', 'https://a.b/c']);
@@ -255,6 +347,43 @@ test('member messaging: links allowed, uploads rejected, threads private, delete
     await assert.rejects(svc.deleteMemberMessage(student, msg.id, {}), e => e.statusCode === 400);
     await svc.deleteMemberMessage(student, msg.id, { confirmDelete: true });
     assert.equal(firebase.cols.get(MEMBER_MESSAGES_COLLECTION).has(msg.id), false);
+});
+
+test('multi-user message threads and group calendar meetings: add users, message with URLs, non-participants blocked', async () => {
+    const { svc, firebase, advance } = service();
+    const third = { uid: 'third_user_005', email: 't@uni.edu.au', name: 'Tia', isAdmin: false, isSuperAdmin: false };
+    firebase.cols.set('users', new Map([
+        [student.uid, { displayName: 'Sam', email: student.email }],
+        [peer.uid, { displayName: 'Pat', email: peer.email }],
+        [third.uid, { displayName: 'Tia', email: third.email }],
+        [outsider.uid, { displayName: 'Olly', email: outsider.email }]
+    ]));
+    await withMembers(svc);
+    await svc.redeemAccessCode({ user: third, body: { accessCode: CODE } });
+
+    const created = await svc.createMemberThread(student, { participantUids: [peer.uid] });
+    assert.equal(created.thread.participantUids.length, 2);
+
+    const added = await svc.addThreadParticipants(student, created.thread.id, { participantUids: [third.uid] });
+    assert.equal(added.thread.participantUids.length, 3);
+    await assert.rejects(svc.addThreadParticipants(outsider, created.thread.id, { participantUids: [outsider.uid] }), e => e.statusCode === 403);
+
+    await svc.postMemberMessage(student, { threadId: created.thread.id, text: 'Welcome team https://aifoundation.net.au' });
+    advance(2000);
+    await svc.postMemberMessage(third, { threadId: created.thread.id, text: 'Happy to join!' });
+    assert.equal((await svc.listMemberMessages(peer, { threadId: created.thread.id })).length, 2);
+    await assert.rejects(svc.listMemberMessages(outsider, { threadId: created.thread.id }), e => e.statusCode === 403);
+
+    const meeting = await svc.createAppointment(student, {
+        inviteeUids: [peer.uid, third.uid],
+        title: 'Group AI Sync',
+        startAt: '2026-12-12T04:00:00.000Z',
+        meetingUrl: 'https://meet.example.com/group'
+    });
+    assert.deepEqual(meeting.inviteeUids, [peer.uid, third.uid]);
+    assert.equal(meeting.inviteeName, 'Pat, Tia');
+    assert.equal((await svc.listAppointments(third)).length, 1);
+    assert.equal((await svc.respondAppointment(third, meeting.id, { status: 'accepted' })).status, 'accepted');
 });
 
 // ---- RBAC ----

@@ -106,8 +106,14 @@ test('membership and members chat routes need a sign-in (deleting needs an admin
         ['POST', '/api/membership/redeem-access-code'], ['GET', '/api/members-hub/notes'],
         ['POST', '/api/members-hub/superadmin-brief'], ['DELETE', '/api/members-hub/superadmin-brief/brief_1794960000000_abcdef'],
         ['POST', '/api/members-hub/personal-notes'],
+        ['GET', '/api/members-hub/topics-feed'], ['POST', '/api/members-hub/topics-feed'],
+        ['POST', '/api/members-hub/topics-feed/topic_1794960000000_abcdef/replies'],
+        ['DELETE', '/api/members-hub/topics-feed/topic_1794960000000_abcdef'],
+        ['DELETE', '/api/members-hub/match-notifications/mmsg_1794960000000_abcdefgh'],
         ['GET', '/api/members-hub/directory'], ['GET', '/api/members-hub/appointments'], ['POST', '/api/members-hub/appointments'],
-        ['POST', '/api/members-hub/messages'], ['GET', '/api/rbac/users'], ['POST', '/api/rbac/role']
+        ['POST', '/api/members-hub/messages'], ['GET', '/api/members-hub/threads'],
+        ['POST', '/api/members-hub/threads'], ['POST', '/api/members-hub/threads/thread_1794960000000_abcdef/participants'],
+        ['GET', '/api/rbac/users'], ['POST', '/api/rbac/role']
     ]) {
         const opts = { method, headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{}' };
         assert.equal((await get(urlPath, opts)).status, 401, `${method} ${urlPath} without sign-in`);
@@ -140,24 +146,28 @@ test('membership config is public and the Members Hub UI has access code, notes,
     assert.equal(typeof (await res.json()).accessCodeEnabled, 'boolean');
     for (const page of ['index.html', 'projects.html']) {
         const html = fs.readFileSync(path.join(root, 'public', page), 'utf8');
-        for (const id of ['membership-access-code-input', 'membership-code-google-btn', 'members-tab-notes', 'members-tab-calendar', 'members-tab-rbac', 'personal-similar-projects', 'superadmin-brief-title-input']) {
+        for (const id of ['membership-access-code-input', 'membership-code-google-btn', 'members-tab-notes', 'members-tab-topics', 'members-tab-messages', 'msg-setup-meeting-btn', 'msg-add-member-btn', 'appointment-extra-invitees', 'calendar-back-to-msg-btn', 'personal-similar-projects', 'personal-publish-btn', 'personal-confirm-publish-btn', 'members-match-inbox']) {
             assert.match(html, new RegExp(`data-agent-id="${id}"`), `${page}: ${id}`);
         }
-        assert.match(html, /All SuperAdmin Updates &amp; AI Brief/, `${page}: collapsed SuperAdmin heading`);
-        assert.match(html, /id="superadminCardToggleBtn"[^>]*aria-expanded="false"/, `${page}: outer SuperAdmin toggle starts collapsed`);
-        assert.match(html, /<div class="members-sa-card-body" id="superadminCardBody" hidden>/, `${page}: SuperAdmin brief body hidden on load`);
-        assert.match(html, /<div id="superadminRawEditor"[^>]*hidden>/, `${page}: SuperAdmin editor hidden on load`);
-        assert.match(html, /Updates &amp; AI Brief/, `${page}: member Updates & AI Brief box`);
+        assert.match(html, /id="membersPanelMessages"/, `${page}: separate Messages panel`);
+        const navIdxNotes = html.indexOf('id="membersTabNotesBtn"');
+        const navIdxTopics = html.indexOf('id="membersTabTopicsBtn"');
+        const navIdxMessages = html.indexOf('id="membersTabMessagesBtn"');
+        assert.ok(navIdxNotes > 0 && navIdxNotes < navIdxTopics && navIdxTopics < navIdxMessages, `${page}: tab order is Updates & AI Brief -> Topics Chat -> Messages`);
+        assert.match(html, /Updates &amp; AI Brief/, `${page}: single Updates & AI Brief box`);
         assert.match(html, /university students and staff/i, `${page}: access code audience stated`);
         const dialog = html.slice(html.indexOf('<dialog id="membersChatDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="membersChatDialog"')));
         assert.doesNotMatch(dialog, /type="file"/, `${page}: no file uploads in the Members Hub`);
+        assert.doesNotMatch(dialog, /membersTabRbacBtn|membersPanelRbac|members-tab-rbac/, `${page}: RBAC tab removed from Members Hub`);
+        assert.doesNotMatch(dialog, /id="superadminBriefCard"/, `${page}: single Updates & AI Brief box (no separate SuperAdmin card)`);
+        assert.doesNotMatch(dialog, /personalBriefTitleInput|personal-brief-title-input/, `${page}: AI always creates short title (no manual title input)`);
+        assert.doesNotMatch(dialog, /personalSaveNotesBtn|personalSortBriefBtn|personal-save-notes-btn|personal-sort-brief-btn/, `${page}: Save Draft and Preview buttons removed`);
     }
     const clientJs = fs.readFileSync(path.join(root, 'public', 'membership.js'), 'utf8');
-    assert.match(clientJs, /superadmin-brief-toggle-btn/);
-    assert.match(clientJs, /setAttribute\('aria-expanded',\s*'false'\)/);
-    assert.match(clientJs, /setSuperAdminCardOpen\(false\)/);
-    assert.match(clientJs, /show\(els\.saEditorWrap,\s*isSuperAdminUserFlag\)/);
-    assert.doesNotMatch(clientJs, /show\(els\.saRawEditor,\s*isSuperAdminUserFlag\)/);
+    assert.match(clientJs, /topic-row-toggle-btn/);
+    assert.match(clientJs, /personal-submitted-toggle-btn/);
+    assert.match(clientJs, /match-inbox-open-btn/);
+    assert.match(clientJs, /confirmSubmit:\s*true/);
     assert.match(clientJs, /match-message-yes-btn/);
     assert.match(clientJs, /Do you wish to message/);
 });

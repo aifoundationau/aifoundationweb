@@ -1025,6 +1025,37 @@ app.delete('/api/members-hub/personal-notes', requireAuth, async (req, res) => {
     } catch (e) { sendMembershipError(res, e, 'Personal box clear', 'Could not clear your personal information box.'); }
 });
 
+app.get('/api/members-hub/topics-feed', requireAuth, async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json(await membership.listPublishedTopics(req.user));
+    } catch (e) { sendMembershipError(res, e, 'Topics feed', 'Could not load member topics.'); }
+});
+
+app.post('/api/members-hub/topics-feed', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.publishUserTopicUpdate(req.user, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Publish topic update', 'Could not publish your update to Topics Chat.'); }
+});
+
+app.post('/api/members-hub/topics-feed/:id/replies', requireAuth, async (req, res) => {
+    try {
+        res.json({ reply: await membership.postTopicReply(req.user, req.params.id, req.body) });
+    } catch (e) { sendMembershipError(res, e, 'Topic reply', 'Could not post reply.'); }
+});
+
+app.delete('/api/members-hub/topics-feed/:id', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.deletePublishedTopic(req.user, req.params.id, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Delete topic', 'Could not delete published topic.'); }
+});
+
+app.delete('/api/members-hub/match-notifications/:id', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.dismissMatchNotification(req.user, req.params.id, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Dismiss match notification', 'Could not clear match notification.'); }
+});
+
 app.get('/api/members-hub/directory', requireAuth, async (req, res) => {
     try {
         res.setHeader('Cache-Control', 'private, no-store');
@@ -1057,10 +1088,35 @@ app.delete('/api/members-hub/appointments/:id', requireAuth, async (req, res) =>
     } catch (e) { sendMembershipError(res, e, 'Appointment delete', 'Could not delete appointment.'); }
 });
 
+app.get('/api/members-hub/threads', requireAuth, async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json(await membership.listMemberThreads(req.user));
+    } catch (e) { sendMembershipError(res, e, 'Member threads', 'Could not load message threads.'); }
+});
+
+app.post('/api/members-hub/threads', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.createMemberThread(req.user, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Create thread', 'Could not create message thread.'); }
+});
+
+app.post('/api/members-hub/threads/:id/participants', requireAuth, async (req, res) => {
+    try {
+        res.json(await membership.addThreadParticipants(req.user, req.params.id, req.body));
+    } catch (e) { sendMembershipError(res, e, 'Add thread participants', 'Could not add members to thread.'); }
+});
+
 app.get('/api/members-hub/messages', requireAuth, async (req, res) => {
     try {
         res.setHeader('Cache-Control', 'private, no-store');
-        res.json({ messages: await membership.listMemberMessages(req.user, { appointmentId: req.query.appointmentId, peerUid: req.query.peerUid }) });
+        res.json({
+            messages: await membership.listMemberMessages(req.user, {
+                appointmentId: req.query.appointmentId,
+                peerUid: req.query.peerUid,
+                threadId: req.query.threadId
+            })
+        });
     } catch (e) { sendMembershipError(res, e, 'Member messages', 'Could not load messages.'); }
 });
 

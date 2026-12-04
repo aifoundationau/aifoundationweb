@@ -41,7 +41,7 @@
     <meta name="twitter:image" content="https://www.aifoundation.net.au/assets/logo.png">
     <meta name="twitter:image:alt" content="AI Projects &amp; Enterprise Deployments | AI Foundation Australia">
 
-    <link rel="stylesheet" href="style.css?v=76">
+    <link rel="stylesheet" href="style.css?v=79">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script type="application/ld+json">
@@ -422,78 +422,55 @@
                     <form method="dialog"><button type="submit" class="members-chat-close" aria-label="Close members chat" data-agent-id="members-chat-close" data-testid="members-chat-close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></form>
                 </div>
                 <div class="members-hub-nav" id="membersHubNav" role="tablist" aria-label="Members Hub Sections">
-                    <button type="button" class="members-hub-tab" id="membersTabTopicsBtn" role="tab" aria-selected="true" data-hub-tab="topics" data-agent-id="members-tab-topics" data-testid="members-tab-topics"><i class="fa-solid fa-comments" aria-hidden="true"></i> Topics Chat</button>
-                    <button type="button" class="members-hub-tab" id="membersTabNotesBtn" role="tab" aria-selected="false" data-hub-tab="notes" data-agent-id="members-tab-notes" data-testid="members-tab-notes"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Notes &amp; AI Brief</button>
-                    <button type="button" class="members-hub-tab" id="membersTabCalendarBtn" role="tab" aria-selected="false" data-hub-tab="calendar" data-agent-id="members-tab-calendar" data-testid="members-tab-calendar"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Calendar &amp; Messaging</button>
-                    <button type="button" class="members-hub-tab" id="membersTabRbacBtn" role="tab" aria-selected="false" hidden data-hub-tab="rbac" data-agent-id="members-tab-rbac" data-testid="members-tab-rbac"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> RBAC &amp; Roles</button>
+                    <button type="button" class="members-hub-tab" id="membersTabNotesBtn" role="tab" aria-selected="true" data-hub-tab="notes" data-agent-id="members-tab-notes" data-testid="members-tab-notes"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Updates &amp; AI Brief</button>
+                    <button type="button" class="members-hub-tab" id="membersTabTopicsBtn" role="tab" aria-selected="false" data-hub-tab="topics" data-agent-id="members-tab-topics" data-testid="members-tab-topics"><i class="fa-solid fa-comments" aria-hidden="true"></i> Topics Chat</button>
+                    <button type="button" class="members-hub-tab" id="membersTabMessagesBtn" role="tab" aria-selected="false" data-hub-tab="messages" data-agent-id="members-tab-messages" data-testid="members-tab-messages"><i class="fa-solid fa-envelope" aria-hidden="true"></i> Messages</button>
                 </div>
 
-                <div class="members-hub-panel" id="membersPanelTopics" role="tabpanel" aria-labelledby="membersTabTopicsBtn">
-                    <div class="members-chat-topics" role="tablist" aria-label="Chat topics" id="membersChatTopics"></div>
+                <div class="members-hub-panel" id="membersPanelTopics" role="tabpanel" aria-labelledby="membersTabTopicsBtn" hidden>
+                    <div class="members-match-inbox" id="membersMatchInbox" hidden aria-live="polite" data-agent-id="members-match-inbox" data-testid="members-match-inbox"></div>
+                    <div class="members-chat-topics" role="tablist" aria-label="AI Topic Categories" id="membersChatTopics"></div>
                     <div class="members-chat-search" role="search">
                         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                        <input type="search" id="membersChatSearch" placeholder="Search this topic" maxlength="100" autocomplete="off" enterkeyhint="search" data-agent-id="members-chat-search" data-testid="members-chat-search" aria-label="Search messages in this topic" aria-describedby="membersChatSearchCount">
+                        <input type="search" id="membersChatSearch" placeholder="Search user topics, AI categories, or authors" maxlength="100" autocomplete="off" enterkeyhint="search" data-agent-id="members-chat-search" data-testid="members-chat-search" aria-label="Search published user topics" aria-describedby="membersChatSearchCount">
                         <span class="members-chat-search-count" id="membersChatSearchCount" aria-live="polite" data-testid="members-chat-search-count"></span>
                     </div>
-                    <ol class="members-chat-log" id="membersChatLog" aria-live="polite" aria-label="Messages" data-testid="members-chat-log"></ol>
+                    <ol class="members-chat-log" id="membersChatLog" aria-live="polite" aria-label="Published member topics" data-testid="members-chat-log"></ol>
                     <form class="members-chat-form" id="membersChatForm" data-agent-id="members-chat-form" data-testid="members-chat-form">
-                        <label for="membersChatInput" class="sr-only">Message</label>
-                        <textarea id="membersChatInput" rows="2" maxlength="2000" placeholder="Write a message (text and https:// links allowed)" required autofocus data-agent-id="members-chat-input" data-testid="members-chat-input" aria-label="Message"></textarea>
-                        <button type="submit" class="membership-btn membership-btn-primary" id="membersChatSend" data-agent-id="members-chat-send" data-testid="members-chat-send" aria-label="Send message"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
+                        <label for="membersChatInput" class="sr-only">Reply to expanded topic or draft a new update</label>
+                        <textarea id="membersChatInput" rows="2" maxlength="2000" placeholder="Expand a topic row to reply, or type an update to open Updates &amp; AI Brief..." required data-agent-id="members-chat-input" data-testid="members-chat-input" aria-label="Reply or start topic update"></textarea>
+                        <button type="submit" class="membership-btn membership-btn-primary" id="membersChatSend" data-agent-id="members-chat-send" data-testid="members-chat-send" aria-label="Send reply or open update brief"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
                     </form>
                 </div>
 
-                <div class="members-hub-panel members-hub-scroll" id="membersPanelNotes" role="tabpanel" aria-labelledby="membersTabNotesBtn" hidden>
-                    <section class="members-hub-card is-collapsed" id="superadminBriefCard" aria-labelledby="superadminBriefHeading">
-                        <button type="button" class="members-sa-card-toggle" id="superadminCardToggleBtn" aria-expanded="false" aria-controls="superadminCardBody" data-agent-id="superadmin-card-toggle-btn" data-testid="superadmin-card-toggle-btn">
-                            <i class="fa-solid fa-chevron-right" id="superadminCardChevron" aria-hidden="true"></i>
-                            <span class="members-sa-card-heading-wrap">
-                                <span class="members-sa-card-heading" id="superadminBriefHeading"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i> All SuperAdmin Updates &amp; AI Brief</span>
-                                <span class="members-sa-card-preview" id="superadminCollapsedPreview">Click to expand updates</span>
-                            </span>
-                            <span class="members-ai-pill" id="superadminBriefMeta">Expand</span>
-                        </button>
-                        <div class="members-sa-card-body" id="superadminCardBody" hidden>
-                            <div id="superadminEditorWrap" hidden>
-                                <button type="button" class="members-chat-del-btn" id="superadminEditorToggleBtn" aria-expanded="false" aria-controls="superadminRawEditor" data-agent-id="superadmin-editor-toggle-btn" data-testid="superadmin-editor-toggle-btn"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add SuperAdmin Update</button>
-                                <div id="superadminRawEditor" class="members-sa-editor-box" hidden>
-                                    <label for="superadminBriefTitleInput" class="members-field-label">Short Title (shown when collapsed)</label>
-                                    <input type="text" id="superadminBriefTitleInput" class="members-hub-input" maxlength="120" placeholder="Short title shown while collapsed (optional — AI creates one if blank)" data-agent-id="superadmin-brief-title-input" data-testid="superadmin-brief-title-input" aria-label="Short title for SuperAdmin update">
-                                    <label for="superadminRawNotesInput" class="members-field-label">Random Notes &amp; Updates (AI sorts these into the brief below for all members)</label>
-                                    <textarea id="superadminRawNotesInput" class="members-hub-textarea" rows="4" maxlength="8000" placeholder="Drop any rough updates, links, milestones, or dates here..." data-agent-id="superadmin-raw-notes-input" data-testid="superadmin-raw-notes-input"></textarea>
-                                    <div class="members-hub-btn-row">
-                                        <button type="button" class="membership-btn membership-btn-primary" id="superadminSortBriefBtn" data-agent-id="superadmin-sort-brief-btn" data-testid="superadmin-sort-brief-btn"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Sort Notes into AI Brief</button>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="members-brief-box" id="superadminBriefDisplay" data-testid="superadmin-brief-display"></div>
-                        </div>
-                    </section>
-
+                <div class="members-hub-panel members-hub-scroll" id="membersPanelNotes" role="tabpanel" aria-labelledby="membersTabNotesBtn">
                     <section class="members-hub-card" id="personalBoxCard" aria-labelledby="personalBoxHeading">
                         <div class="members-hub-card-head">
                             <h3 id="personalBoxHeading"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Updates &amp; AI Brief</h3>
-                            <span class="members-ai-pill" id="personalBriefMeta">Your updates &amp; project matching</span>
+                            <span class="members-ai-pill" id="personalBriefMeta">One brief per member · AI categorized</span>
                         </div>
-                        <label for="personalRawNotesInput" class="members-field-label">Your project updates, notes, goals, or links</label>
-                        <textarea id="personalRawNotesInput" class="members-hub-textarea" rows="4" maxlength="8000" placeholder="Share what you are building or researching, milestones, or https:// links..." data-agent-id="personal-raw-notes-input" data-testid="personal-raw-notes-input"></textarea>
+                        <label for="personalRawNotesInput" class="members-field-label">Your project update, ideas, goals, or https:// links</label>
+                        <textarea id="personalRawNotesInput" class="members-hub-textarea" rows="4" maxlength="8000" placeholder="Share what you are building or researching. AI sorts your brief, assigns multiple topics, and informs matching members..." data-agent-id="personal-raw-notes-input" data-testid="personal-raw-notes-input"></textarea>
                         <div class="members-hub-btn-row">
-                            <button type="button" class="membership-btn membership-btn-secondary" id="personalSaveNotesBtn" data-agent-id="personal-save-notes-btn" data-testid="personal-save-notes-btn"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save Updates</button>
-                            <button type="button" class="membership-btn membership-btn-primary" id="personalSortBriefBtn" data-agent-id="personal-sort-brief-btn" data-testid="personal-sort-brief-btn"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Sort Updates into AI Brief</button>
+                            <button type="button" class="membership-btn membership-btn-primary" id="personalPublishBtn" data-agent-id="personal-publish-btn" data-testid="personal-publish-btn"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i> Submit to Topics Chat</button>
+                            <button type="button" class="membership-btn membership-btn-primary is-confirm-submit" id="personalConfirmPublishBtn" hidden data-agent-id="personal-confirm-publish-btn" data-testid="personal-confirm-publish-btn"><i class="fa-solid fa-check" aria-hidden="true"></i> Confirm Submission</button>
+                            <button type="button" class="members-chat-del-btn" id="personalCancelPublishBtn" hidden data-agent-id="personal-cancel-publish-btn" data-testid="personal-cancel-publish-btn">Cancel</button>
                             <button type="button" class="members-chat-del-btn" id="personalClearBtn" data-agent-id="personal-clear-btn" data-testid="personal-clear-btn">Delete Notes</button>
                             <button type="button" class="members-chat-del-btn is-danger" id="personalConfirmClearBtn" hidden data-agent-id="personal-confirm-clear-btn" data-testid="personal-confirm-clear-btn">Confirm delete</button>
                         </div>
-                        <p class="members-ai-disclosure"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Secrets are scrubbed before AI brief sorting. AI summaries may require your review.</p>
+                        <p class="members-ai-disclosure"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Once confirmed, your update is collapsed and made public in Topics Chat with AI topic tags, and members with similar projects are informed by message. Secrets are scrubbed automatically.</p>
+                        <div class="members-topic-pills-row" id="personalTopicPills" hidden data-testid="personal-topic-pills"></div>
                         <div class="members-brief-box" id="personalBriefDisplay" data-testid="personal-brief-display"></div>
                         <div class="members-similar-projects" id="personalSimilarProjects" hidden aria-live="polite" data-agent-id="personal-similar-projects" data-testid="personal-similar-projects"></div>
                     </section>
                 </div>
 
-                <div class="members-hub-panel members-hub-scroll" id="membersPanelCalendar" role="tabpanel" aria-labelledby="membersTabCalendarBtn" hidden>
+                <div class="members-hub-panel members-hub-scroll" id="membersPanelCalendar" role="tabpanel" aria-label="Calendar Meeting Scheduler" hidden>
                     <section class="members-hub-card" aria-labelledby="membersCalendarHeading">
                         <div class="members-hub-card-head">
-                            <h3 id="membersCalendarHeading"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Member Calendar &amp; Appointments</h3>
+                            <h3 id="membersCalendarHeading"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Calendar Meeting</h3>
                             <div class="members-cal-nav">
+                                <button type="button" class="members-chat-del-btn" id="calendarBackToMsgBtn" data-agent-id="calendar-back-to-msg-btn" data-testid="calendar-back-to-msg-btn">&larr; Back to Messages</button>
                                 <button type="button" class="members-chat-del-btn" id="membersCalendarPrevBtn" aria-label="Previous month" data-agent-id="calendar-prev-btn" data-testid="calendar-prev-btn">&larr;</button>
                                 <strong id="membersCalendarTitle">Month</strong>
                                 <button type="button" class="members-chat-del-btn" id="membersCalendarNextBtn" aria-label="Next month" data-agent-id="calendar-next-btn" data-testid="calendar-next-btn">&rarr;</button>
@@ -502,9 +479,10 @@
                         <div class="members-cal-grid" id="membersCalendarGrid" data-testid="members-calendar-grid"></div>
                         <form id="membersAppointmentForm" class="members-apt-form" data-agent-id="appointment-form" data-testid="appointment-form">
                             <div class="members-apt-row">
-                                <select id="appointmentInviteeSelect" required data-agent-id="appointment-invitee-select" data-testid="appointment-invitee-select" aria-label="Member to book with"></select>
-                                <input type="text" id="appointmentTitleInput" placeholder="Appointment topic" maxlength="120" required data-agent-id="appointment-title-input" data-testid="appointment-title-input" aria-label="Appointment topic">
+                                <select id="appointmentInviteeSelect" data-agent-id="appointment-invitee-select" data-testid="appointment-invitee-select" aria-label="Primary member to meet with"></select>
+                                <input type="text" id="appointmentTitleInput" placeholder="Meeting topic" maxlength="120" required data-agent-id="appointment-title-input" data-testid="appointment-title-input" aria-label="Meeting topic">
                             </div>
+                            <div class="members-invitee-picker" id="appointmentExtraInvitees" data-agent-id="appointment-extra-invitees" data-testid="appointment-extra-invitees" aria-label="Add other members to this meeting"></div>
                             <div class="members-apt-row">
                                 <input type="date" id="appointmentDateInput" required data-agent-id="appointment-date-input" data-testid="appointment-date-input" aria-label="Appointment date">
                                 <input type="time" id="appointmentTimeInput" required value="10:00" data-agent-id="appointment-time-input" data-testid="appointment-time-input" aria-label="Appointment time">
@@ -523,33 +501,29 @@
                         </form>
                         <ol class="members-apt-list" id="membersAppointmentsList" data-testid="members-appointments-list"></ol>
                     </section>
+                </div>
 
+                <div class="members-hub-panel members-hub-scroll" id="membersPanelMessages" role="tabpanel" aria-labelledby="membersTabMessagesBtn" hidden>
                     <section class="members-hub-card" id="membersDirectMsgPanel" aria-labelledby="membersDirectMsgHeading">
                         <div class="members-hub-card-head">
-                            <h3 id="membersDirectMsgHeading"><i class="fa-solid fa-link" aria-hidden="true"></i> Attached Member Messaging</h3>
-                            <span class="members-ai-pill">URLs allowed &bull; No document uploads</span>
+                            <h3 id="membersDirectMsgHeading"><i class="fa-solid fa-envelope" aria-hidden="true"></i> Member Messages</h3>
+                            <div class="members-hub-btn-row">
+                                <span class="members-ai-pill">URLs allowed &bull; No document uploads</span>
+                                <button type="button" class="membership-btn membership-btn-secondary" id="msgSetupMeetingBtn" data-agent-id="msg-setup-meeting-btn" data-testid="msg-setup-meeting-btn"><i class="fa-solid fa-calendar-plus" aria-hidden="true"></i> Set up Calendar Meeting</button>
+                            </div>
                         </div>
-                        <select id="memberMsgTargetSelect" class="members-msg-target" data-agent-id="member-msg-target-select" data-testid="member-msg-target-select" aria-label="Conversation target"></select>
+                        <div class="members-apt-row">
+                            <select id="memberMsgTargetSelect" class="members-msg-target" data-agent-id="member-msg-target-select" data-testid="member-msg-target-select" aria-label="Conversation thread"></select>
+                            <select id="msgAddMemberSelect" class="members-msg-target" data-agent-id="msg-add-member-select" data-testid="msg-add-member-select" aria-label="Select member to add to thread"></select>
+                            <button type="button" class="members-chat-del-btn" id="msgAddMemberBtn" data-agent-id="msg-add-member-btn" data-testid="msg-add-member-btn"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Add User</button>
+                        </div>
+                        <div class="members-topic-pills-row" id="memberMsgParticipants" hidden data-testid="member-msg-participants"></div>
                         <ol class="members-chat-log members-dm-log" id="memberMsgLog" aria-live="polite" data-testid="member-msg-log"></ol>
                         <form class="members-chat-form" id="memberMsgForm" data-agent-id="member-msg-form" data-testid="member-msg-form">
                             <label for="memberMsgInput" class="sr-only">Direct message</label>
                             <textarea id="memberMsgInput" rows="2" maxlength="2000" placeholder="Write a message or paste an https:// link (document uploads prohibited)" required data-agent-id="member-msg-input" data-testid="member-msg-input"></textarea>
                             <button type="submit" class="membership-btn membership-btn-primary" id="memberMsgSendBtn" data-agent-id="member-msg-send-btn" data-testid="member-msg-send-btn"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send</button>
                         </form>
-                    </section>
-                </div>
-
-                <div class="members-hub-panel members-hub-scroll" id="membersPanelRbac" role="tabpanel" aria-labelledby="membersTabRbacBtn" hidden>
-                    <section class="members-hub-card" aria-labelledby="membersRbacHeading">
-                        <div class="members-hub-card-head">
-                            <h3 id="membersRbacHeading"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> RBAC &amp; Role Management</h3>
-                            <span class="members-ai-pill">SuperAdmin Only</span>
-                        </div>
-                        <p class="members-ai-disclosure">Everyone first registers as a Supporter. You can grant or update SuperAdmin or Admin powers for registered accounts below.</p>
-                        <input type="search" id="rbacUserSearchInput" class="members-hub-search-input" placeholder="Search registered users by name or email..." data-agent-id="rbac-user-search-input" data-testid="rbac-user-search-input" aria-label="Search registered users">
-                        <ol class="members-rbac-list" id="rbacUsersList" data-testid="rbac-users-list"></ol>
-                        <h4 class="members-rbac-subhead">Recent Role Audit Trail</h4>
-                        <ol class="members-rbac-audit" id="rbacAuditList" data-testid="rbac-audit-list"></ol>
                     </section>
                 </div>
 
@@ -2091,7 +2065,7 @@
         <script src="service-pricing.js?v=9"></script>
         <script src="app.js?v=84"></script>
         <script src="install-app.js?v=1"></script>
-    <script src="membership.js?v=8"></script>
+    <script src="membership.js?v=14"></script>
 </body>
 
 </html>

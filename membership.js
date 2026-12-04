@@ -40,6 +40,12 @@ const APPOINTMENT_ID_PATTERN = /^apt_[0-9]{13}_[a-z0-9]{6,10}$/;
 const DIRECT_MSG_ID_PATTERN = /^mmsg_[0-9]{13}_[a-z0-9]{6,10}$/;
 const UID_PATTERN = /^[A-Za-z0-9_-]{3,128}$/;
 const SUPERADMIN_BRIEF_ID_PATTERN = /^(?:superadmin_global|brief_[0-9]{13}_[a-z0-9]{6,10})$/;
+const TOPIC_UPDATE_ID_PATTERN = /^topic_[0-9]{13}_[a-z0-9]{6,10}$/;
+const THREAD_ID_PATTERN = /^thread_[0-9]{13}_[a-z0-9]{6,10}$/;
+const USER_TOPIC_KIND = 'user_topic_update';
+const USER_TOPIC_REPLY_KIND = 'user_topic_reply';
+const PROJECT_MATCH_NOTICE_KIND = 'project_match_notice';
+const MEMBER_THREAD_KIND = 'member_thread';
 const RETURN_PATH_PATTERN = /^\/(?!\/)[A-Za-z0-9._~\-/]*$/;
 const CHAT_MESSAGE_LIMIT = 100;
 const CHAT_MIN_INTERVAL_MS = 3000;
@@ -95,12 +101,31 @@ const AiProjectMatchesSchema = z.object({
     }).strict()).max(5)
 }).strict();
 
+const AiCategorizeTopicsSchema = z.object({
+    shortTitle: z.string().min(2).max(110).optional(),
+    topics: z.array(z.string().min(2).max(45)).min(1).max(5)
+}).strict();
+
+const TopicPublishSchema = z.object({
+    rawNotes: z.string()
+        .transform(stripControlChars)
+        .pipe(z.string().min(1, 'Write your updates first.').max(8000, 'Updates can be up to 8000 characters.')),
+    confirmSubmit: z.literal(true)
+}).strict();
+
+const TopicReplySchema = z.object({
+    text: z.string()
+        .transform(stripControlChars)
+        .pipe(z.string().min(1, 'Write a reply first.').max(2000, 'Replies can be up to 2000 characters.'))
+}).strict();
+
 const ClearConfirmSchema = z.object({
     confirmDelete: z.literal(true)
 }).strict();
 
 const AppointmentCreateSchema = z.object({
-    inviteeUid: z.string().regex(UID_PATTERN, 'Select a member to meet with.'),
+    inviteeUid: z.string().regex(UID_PATTERN, 'Select a member to meet with.').optional(),
+    inviteeUids: z.array(z.string().regex(UID_PATTERN)).min(1).max(20).optional(),
     title: z.string()
         .transform(stripControlChars)
         .pipe(z.string().min(2, 'Enter an appointment title.').max(120, 'Title can be up to 120 characters.')),
@@ -114,9 +139,22 @@ const AppointmentRespondSchema = z.object({
     status: z.enum(['accepted', 'declined'])
 }).strict();
 
+const ThreadCreateSchema = z.object({
+    participantUids: z.array(z.string().regex(UID_PATTERN)).min(1, 'Select at least one member to add.').max(20),
+    title: z.string()
+        .transform(stripControlChars)
+        .pipe(z.string().max(120, 'Thread title can be up to 120 characters.'))
+        .optional()
+}).strict();
+
+const ThreadAddMembersSchema = z.object({
+    participantUids: z.array(z.string().regex(UID_PATTERN)).min(1, 'Select a member to add.').max(20)
+}).strict();
+
 const MemberMessagePostSchema = z.object({
     appointmentId: z.string().regex(APPOINTMENT_ID_PATTERN).optional(),
     peerUid: z.string().regex(UID_PATTERN).optional(),
+    threadId: z.string().regex(THREAD_ID_PATTERN).optional(),
     text: z.string()
         .transform(stripControlChars)
         .pipe(z.string().min(1, 'Write a message first.').max(2000, 'Messages can be up to 2000 characters.'))
@@ -379,6 +417,47 @@ function cleanExcerptText(sortedBrief, peerRaw, maxLen = 360) {
         .replace(/\s+/g, ' ')
         .trim();
     return joined.length > maxLen ? `${joined.slice(0, maxLen - 1).trimEnd()}…` : joined;
+}
+
+const TOPIC_CATEGORY_RULES = [
+    ['Joint Projects', /\b(?:joint|collaborat\w*|partner\w*|co-?author\w*|consortium|open[- ]?source)\b/i],
+    ['Jobs', /\b(?:job|jobs|hiring|intern|internship|career\w*|recruit\w*|vacancy|position|fellowship)\b/i],
+    ['ASEAN Projects', /\b(?:asean|southeast asia|vietnam|thailand|singapore|malaysia|indonesia|philippines|laos|myanmar|brunei)\b/i],
+    ['Cambodia AI Centre', /\b(?:cambodia|phnom penh|khmer|siem reap|battambang)\b/i],
+    ['Student Collaboration', /\b(?:student\w*|university|campus|thesis|capstone|undergraduate|phd|masters|lecturer|faculty)\b/i],
+    ['Agriculture AI', /\b(?:agricult\w*|farm\w*|crop\w*|soil|irrigation|drone\w*|agritech)\b/i],
+    ['Healthcare AI', /\b(?:health\w*|medical|clinical|hospital\w*|patient\w*|radiolog\w*|telehealth|diagnos\w*)\b/i],
+    ['Education & AI Literacy', /\b(?:education\w*|literacy|school\w*|teacher\w*|classroom\w*|curriculum|learning|lms|training)\b/i],
+    ['AI Agents & Automation', /\b(?:agent\w*|llm\w*|rag|mcp|chatbot\w*|automation|workflow\w*|gemini|prompt\w*)\b/i],
+    ['Robotics & Energy', /\b(?:robot\w*|iot|sensor\w*|hardware|embedded|microgrid|solar|energy)\b/i],
+    ['Data & Governance', /\b(?:governance|compliance|privacy|security|iso|ethics|policy|audit|regulation\w*)\b/i]
+];
+
+function sanitizeTopicTags(list) {
+    const out = [];
+    const seen = new Set();
+    for (const raw of (Array.isArray(list) ? list : [])) {
+        const clean = stripControlChars(stripHtmlAndMarkdown(String(raw || '')))
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 40);
+        if (clean.length < 2) continue;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(clean);
+        if (out.length >= 5) break;
+    }
+    return out.length ? out : ['General Updates'];
+}
+
+function deterministicCategorizeTopics(scrubbedText) {
+    const text = String(scrubbedText || '');
+    const matched = [];
+    for (const [label, regex] of TOPIC_CATEGORY_RULES) {
+        if (regex.test(text)) matched.push(label);
+    }
+    return sanitizeTopicTags(matched);
 }
 
 function createMembershipService({ firebase, getStripe, env = process.env, now = () => Date.now(), aiClient = null }) {
@@ -700,14 +779,62 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
     }
 
     // ---- SuperAdmin Random Notes -> AI Brief + Personal Updates & Project Matching ----
-    async function findSimilarMemberProjects(user, scrubbedNotes, { useAi = false, existingCache = null } = {}) {
+    async function categorizeUpdateTopics(scrubbedText, sortedBrief, explicitTitle = '', { useAi = true } = {}) {
+        const fallbackTopics = deterministicCategorizeTopics(`${explicitTitle}\n${scrubbedText}`);
+        const fallbackTitle = deriveShortTitle(sortedBrief, scrubbedText, explicitTitle);
+        if (!useAi) {
+            return { shortTitle: fallbackTitle, categories: fallbackTopics, modelUsed: 'deterministic-fallback' };
+        }
+        const client = await getAiClient();
+        if (client && client.interactions && typeof client.interactions.create === 'function') {
+            const model = String(env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
+            const systemInstruction = [
+                'You categorize a member\'s project update into 1 to 5 concise topic labels and a short title.',
+                'Return ONLY valid JSON with no markdown fences and no extra keys:',
+                '{"shortTitle":"Concise 4-10 word headline","topics":["Topic 1","Topic 2"]}',
+                'Choose all applicable topics from: Joint Projects, Jobs, ASEAN Projects, Cambodia AI Centre, Student Collaboration, plus specific domain topics (e.g. Agriculture AI, Healthcare AI, Education & AI Literacy, AI Agents & Automation, Robotics & Energy, Data & Governance).',
+                'An update may belong to multiple topics. Plain text only, never invent facts.'
+            ].join('\n');
+            try {
+                const interaction = await client.interactions.create({
+                    model,
+                    system_instruction: systemInstruction,
+                    input: `CATEGORIZE_UPDATE:\n${String(scrubbedText).slice(0, 2000)}`
+                });
+                const rawText = String(interaction?.output_text || '')
+                    .replace(/^```(?:json)?\s*/i, '')
+                    .replace(/```\s*$/i, '')
+                    .trim();
+                if (rawText) {
+                    const parsed = AiCategorizeTopicsSchema.safeParse(JSON.parse(rawText));
+                    if (parsed.success) {
+                        const manualTitle = stripControlChars(explicitTitle).replace(/\s+/g, ' ').trim();
+                        const resolvedTitle = manualTitle
+                            ? manualTitle.slice(0, 90)
+                            : stripControlChars(stripHtmlAndMarkdown(parsed.data.shortTitle || fallbackTitle)).slice(0, 85) || fallbackTitle;
+                        return {
+                            shortTitle: resolvedTitle,
+                            categories: sanitizeTopicTags(parsed.data.topics),
+                            modelUsed: model
+                        };
+                    }
+                }
+            } catch (e) {
+                console.warn(`[Membership AI] Topic categorization (${model}) fell back:`, e.message);
+            }
+        }
+        return { shortTitle: fallbackTitle, categories: fallbackTopics, modelUsed: 'deterministic-fallback' };
+    }
+
+    async function findSimilarMemberProjects(user, scrubbedNotes, { useAi = false, existingCache = null, myCategories = [] } = {}) {
         if (!scrubbedNotes || !String(scrubbedNotes).trim() || typeof firebase.listDocuments !== 'function') {
             return { matches: [], cacheEntries: [] };
         }
-        const [noteDocs, memberDocs, userDocs] = await Promise.all([
+        const [noteDocs, memberDocs, userDocs, chatDocs] = await Promise.all([
             firebase.listDocuments(NOTES_COLLECTION),
             firebase.listDocuments(MEMBERS_COLLECTION),
-            firebase.listDocuments('users')
+            firebase.listDocuments('users'),
+            firebase.listDocuments(CHAT_COLLECTION).catch(() => [])
         ]);
         if (!Array.isArray(noteDocs)) return { matches: [], cacheEntries: [] };
 
@@ -721,16 +848,54 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             if (u && u.id && u.fields) userMap.set(u.id, u.fields);
         }
 
+        const peerEntries = new Map();
+        for (const d of noteDocs) {
+            if (d && d.id && d.id !== user.uid && d.fields) {
+                peerEntries.set(d.id, {
+                    uid: d.id,
+                    rawNotes: String(d.fields.rawNotes || ''),
+                    sortedBrief: String(d.fields.sortedBrief || ''),
+                    shortTitle: String(d.fields.shortTitle || ''),
+                    categories: Array.isArray(d.fields.categories) ? d.fields.categories : [],
+                    updatedAt: String(d.fields.updatedAt || '')
+                });
+            }
+        }
+        for (const c of (Array.isArray(chatDocs) ? chatDocs : [])) {
+            if (!c || !c.fields || c.fields.kind !== USER_TOPIC_KIND) continue;
+            const aUid = String(c.fields.authorUid || '');
+            if (!aUid || aUid === user.uid) continue;
+            const existingPeer = peerEntries.get(aUid);
+            const topicCats = Array.isArray(c.fields.categories) ? c.fields.categories : [];
+            if (!existingPeer) {
+                peerEntries.set(aUid, {
+                    uid: aUid,
+                    rawNotes: String(c.fields.sortedBrief || c.fields.shortTitle || ''),
+                    sortedBrief: String(c.fields.sortedBrief || ''),
+                    shortTitle: String(c.fields.shortTitle || ''),
+                    categories: topicCats,
+                    updatedAt: String(c.fields.updatedAt || c.fields.createdAt || '')
+                });
+            } else {
+                existingPeer.categories = sanitizeTopicTags([...existingPeer.categories, ...topicCats]);
+                if (!existingPeer.shortTitle && c.fields.shortTitle) existingPeer.shortTitle = String(c.fields.shortTitle);
+            }
+        }
+
+        const myCatSet = new Set(
+            (Array.isArray(myCategories) ? myCategories : [])
+                .map(x => String(x || '').trim().toLowerCase())
+                .filter(x => x && x !== 'general updates')
+        );
         const myKeywords = extractProjectKeywords(scrubbedNotes);
         const candidates = [];
-        for (const d of noteDocs) {
-            if (!d || !d.id || d.id === user.uid || !d.fields) continue;
-            const uFields = userMap.get(d.id) || {};
+        for (const d of peerEntries.values()) {
+            const uFields = userMap.get(d.uid) || {};
             const role = String(uFields.role || 'supporter').toLowerCase();
             const isElevated = role === 'superadmin' || role === 'super_admin' || role === 'admin' || uFields.isSuperAdmin === true;
-            if (!activeUids.has(d.id) && !isElevated) continue;
+            if (!activeUids.has(d.uid) && !isElevated) continue;
 
-            const peerRaw = redactSecrets(String(d.fields.rawNotes || d.fields.sortedBrief || '')).scrubbedText;
+            const peerRaw = redactSecrets(String(d.rawNotes || d.sortedBrief || '')).scrubbedText;
             if (!peerRaw) continue;
 
             const peerKeywords = extractProjectKeywords(peerRaw);
@@ -738,6 +903,8 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             for (const [stem, label] of myKeywords.entries()) {
                 if (peerKeywords.has(stem)) shared.push(label);
             }
+            const sharedTopics = (Array.isArray(d.categories) ? d.categories : [])
+                .filter(cat => myCatSet.has(String(cat || '').trim().toLowerCase()));
 
             const rawName = String(uFields.displayName || '').trim();
             const emailPrefix = String(uFields.email || '').split('@')[0];
@@ -747,12 +914,14 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                 : (role === 'admin' ? 'Admin' : 'Member');
 
             candidates.push({
-                peerUid: d.id,
+                peerUid: d.uid,
                 displayName,
                 roleLabel,
-                peerUpdatedAt: String(d.fields.updatedAt || ''),
+                peerUpdatedAt: d.updatedAt,
+                peerShortTitle: d.shortTitle,
                 shared,
-                cleanPeerExcerpt: cleanExcerptText(d.fields.sortedBrief, peerRaw, 360)
+                sharedTopics,
+                cleanPeerExcerpt: cleanExcerptText(d.sortedBrief, peerRaw, 360)
             });
         }
 
@@ -770,13 +939,14 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             if (client && client.interactions && typeof client.interactions.create === 'function') {
                 const model = String(env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
                 const topCandidates = [...candidates]
-                    .sort((a, b) => b.shared.length - a.shared.length)
+                    .sort((a, b) => (b.shared.length + b.sharedTopics.length * 2) - (a.shared.length + a.sharedTopics.length * 2))
                     .slice(0, 8);
                 const idToCandidate = new Map();
                 const candidateLines = topCandidates.map((c, idx) => {
                     const cid = `C${idx + 1}`;
                     idToCandidate.set(cid, c);
-                    return `${cid}: ${c.cleanPeerExcerpt}`;
+                    const catTag = c.sharedTopics.length ? ` [Shared topics: ${c.sharedTopics.join(', ')}]` : '';
+                    return `${cid}:${catTag} ${c.cleanPeerExcerpt}`;
                 });
                 const systemInstruction = [
                     'You compare a member\'s project updates with other AI Foundation members\' project excerpts.',
@@ -815,6 +985,7 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                                     displayName: c.displayName,
                                     roleLabel: c.roleLabel,
                                     projectSummary: summary,
+                                    sharedTopics: c.sharedTopics,
                                     modelUsed: model
                                 });
                                 cacheEntries.push({
@@ -834,12 +1005,14 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         }
 
         const deterministicMatches = candidates
-            .filter(c => c.shared.length >= 2 || (
+            .filter(c => c.shared.length >= 2 || c.sharedTopics.length >= 2 || (
+                c.sharedTopics.length >= 1 && c.shared.length >= 1
+            ) || (
                 c.shared.length === 1 &&
                 c.shared[0].length >= 6 &&
                 !GENERIC_SINGLE_MATCH_WORDS.has(c.shared[0])
             ))
-            .sort((a, b) => b.shared.length - a.shared.length)
+            .sort((a, b) => (b.shared.length + b.sharedTopics.length * 2) - (a.shared.length + a.sharedTopics.length * 2))
             .slice(0, 3)
             .map(c => {
                 const cached = cachedByPeer.get(c.peerUid);
@@ -849,10 +1022,12 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                         displayName: c.displayName,
                         roleLabel: c.roleLabel,
                         projectSummary: String(cached.projectSummary),
+                        sharedTopics: c.sharedTopics,
                         modelUsed: String(cached.modelUsed || 'deterministic-fallback')
                     };
                 }
-                const focusTag = ` (Shared project focus: ${c.shared.slice(0, 4).join(', ')})`;
+                const overlapLabels = [...c.sharedTopics, ...c.shared].slice(0, 4);
+                const focusTag = ` (Shared project focus: ${overlapLabels.join(', ')})`;
                 const maxExcerpt = Math.max(40, 240 - focusTag.length);
                 const shortEx = c.cleanPeerExcerpt.length > maxExcerpt
                     ? `${c.cleanPeerExcerpt.slice(0, maxExcerpt - 1).trimEnd()}…`
@@ -862,11 +1037,31 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                     displayName: c.displayName,
                     roleLabel: c.roleLabel,
                     projectSummary: `${shortEx}${focusTag}`.slice(0, 260),
+                    sharedTopics: c.sharedTopics,
                     modelUsed: 'deterministic-fallback'
                 };
             });
 
         return { matches: deterministicMatches, cacheEntries: [] };
+    }
+
+    async function listMatchNotifications(user) {
+        if (typeof firebase.listDocuments !== 'function') return [];
+        const docs = await firebase.listDocuments(MEMBER_MESSAGES_COLLECTION).catch(() => null);
+        if (!Array.isArray(docs)) return [];
+        return docs
+            .filter(d => d && d.id && d.fields && d.fields.kind === PROJECT_MATCH_NOTICE_KIND && d.fields.notifyForUid === user.uid)
+            .map(d => ({
+                id: d.id,
+                peerUid: String(d.fields.peerUid || d.fields.senderUid || ''),
+                peerName: String(d.fields.senderName || 'Member'),
+                relatedTopicId: String(d.fields.relatedTopicId || ''),
+                sharedTopics: Array.isArray(d.fields.sharedTopics) ? d.fields.sharedTopics : [],
+                text: String(d.fields.text || ''),
+                createdAt: String(d.fields.createdAt || '')
+            }))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, 30);
     }
 
     function mapSuperAdminBriefDoc(id, doc, includeRaw) {
@@ -914,10 +1109,12 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         if (noteDoc && noteDoc.rawNotes) {
             const sim = await findSimilarMemberProjects(user, String(noteDoc.rawNotes), {
                 useAi: false,
-                existingCache: noteDoc.similarProjectsCache
+                existingCache: noteDoc.similarProjectsCache,
+                myCategories: Array.isArray(noteDoc.categories) ? noteDoc.categories : []
             });
             similarProjects = sim.matches;
         }
+        const matchNotifications = await listMatchNotifications(user);
 
         const primaryBrief = briefDoc
             ? mapSuperAdminBriefDoc(GLOBAL_BRIEF_ID, briefDoc, Boolean(user.isSuperAdmin))
@@ -928,11 +1125,16 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             superadminBriefs,
             personalBox: {
                 rawNotes: noteDoc ? String(noteDoc.rawNotes || '') : '',
+                shortTitle: noteDoc ? String(noteDoc.shortTitle || '') : '',
+                categories: noteDoc && Array.isArray(noteDoc.categories) ? noteDoc.categories : [],
                 sortedBrief: noteDoc ? String(noteDoc.sortedBrief || '') : '',
+                published: Boolean(noteDoc && noteDoc.published),
+                publishedTopicId: noteDoc ? String(noteDoc.publishedTopicId || '') : '',
                 updatedAt: noteDoc ? String(noteDoc.updatedAt || '') : '',
                 modelUsed: noteDoc ? String(noteDoc.modelUsed || '') : ''
             },
-            similarProjects
+            similarProjects,
+            matchNotifications
         };
     }
 
@@ -1025,13 +1227,23 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             modelUsed = sorted.modelUsed;
         }
 
-        const sim = await findSimilarMemberProjects(user, scrubbedText, { useAi: parsed.data.sortWithAi !== false });
+        const catRes = await categorizeUpdateTopics(scrubbedText, sortedBrief, '', {
+            useAi: parsed.data.sortWithAi !== false
+        });
+        const sim = await findSimilarMemberProjects(user, scrubbedText, {
+            useAi: parsed.data.sortWithAi !== false,
+            myCategories: catRes.categories
+        });
         const nowIso = new Date(now()).toISOString();
         const doc = {
             uid: user.uid,
             rawNotes: scrubbedText,
+            shortTitle: catRes.shortTitle,
+            categories: catRes.categories,
             sortedBrief,
             modelUsed,
+            published: Boolean(existing && existing.published),
+            publishedTopicId: existing ? String(existing.publishedTopicId || '') : '',
             similarProjectsCache: sim.cacheEntries,
             updatedAt: nowIso,
             tag: 'aifoundation',
@@ -1039,16 +1251,324 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         };
         const write = await firebase.writeDocument(NOTES_COLLECTION, user.uid, doc, true);
         if (!write || !write.success) throw httpError(503, 'Could not save your Updates & AI Brief right now.');
+        const matchNotifications = await listMatchNotifications(user);
         return {
             personalBox: {
                 rawNotes: doc.rawNotes,
+                shortTitle: doc.shortTitle,
+                categories: doc.categories,
                 sortedBrief: doc.sortedBrief,
+                published: doc.published,
+                publishedTopicId: doc.publishedTopicId,
                 updatedAt: doc.updatedAt,
                 modelUsed: doc.modelUsed
             },
             similarProjects: sim.matches,
+            matchNotifications,
             hadSecrets
         };
+    }
+
+    // ---- Confirmed User Updates -> Public Collapsed Topics Feed + Bi-Directional Match Messaging ----
+    function mapPublishedTopic(doc, repliesByParent, user) {
+        const f = doc.fields || {};
+        const authorUid = String(f.authorUid || '');
+        const replies = (repliesByParent.get(doc.id) || [])
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+            .slice(-CHAT_MESSAGE_LIMIT);
+        return {
+            id: doc.id,
+            shortTitle: String(f.shortTitle || deriveShortTitle(f.sortedBrief, '')),
+            categories: sanitizeTopicTags(f.categories),
+            sortedBrief: String(f.sortedBrief || ''),
+            authorName: String(f.authorName || 'Member'),
+            peerUid: authorUid,
+            createdAt: String(f.createdAt || ''),
+            updatedAt: String(f.updatedAt || f.createdAt || ''),
+            modelUsed: String(f.modelUsed || ''),
+            replyCount: replies.length,
+            replies,
+            mine: authorUid === user.uid,
+            canDelete: authorUid === user.uid || Boolean(user.isAdmin || user.isSuperAdmin)
+        };
+    }
+
+    async function listPublishedTopics(user) {
+        await assertChatAccess(user);
+        if (typeof firebase.listDocuments !== 'function') {
+            return { topics: [], availableCategories: [], matchNotifications: [] };
+        }
+        const [docs, matchNotifications] = await Promise.all([
+            firebase.listDocuments(CHAT_COLLECTION),
+            listMatchNotifications(user)
+        ]);
+        if (!Array.isArray(docs)) throw httpError(503, 'Topics feed cannot be reached right now.');
+
+        const repliesByParent = new Map();
+        const topicDocs = [];
+        for (const d of docs) {
+            if (!d || !d.id || !d.fields) continue;
+            if (d.fields.kind === USER_TOPIC_KIND) {
+                topicDocs.push(d);
+            } else if (d.fields.kind === USER_TOPIC_REPLY_KIND && d.fields.parentTopicId) {
+                const pid = String(d.fields.parentTopicId);
+                if (!repliesByParent.has(pid)) repliesByParent.set(pid, []);
+                repliesByParent.get(pid).push({
+                    id: d.id,
+                    text: String(d.fields.text || ''),
+                    authorName: String(d.fields.authorName || 'Member'),
+                    createdAt: String(d.fields.createdAt || ''),
+                    mine: d.fields.authorUid === user.uid,
+                    canDelete: d.fields.authorUid === user.uid || Boolean(user.isAdmin || user.isSuperAdmin)
+                });
+            }
+        }
+
+        const topics = topicDocs
+            .map(d => mapPublishedTopic(d, repliesByParent, user))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, CHAT_MESSAGE_LIMIT);
+
+        const catCounts = new Map();
+        for (const item of topics) {
+            for (const cat of item.categories) {
+                catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
+            }
+        }
+        const availableCategories = [...catCounts.entries()]
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+        return { topics, availableCategories, matchNotifications };
+    }
+
+    async function publishUserTopicUpdate(user, body) {
+        await assertChatAccess(user);
+        rejectUploads(body);
+        const parsed = TopicPublishSchema.safeParse(body || {});
+        if (!parsed.success) {
+            throw httpError(400, parsed.error.issues[0]?.message || 'Confirm submission to publish your update.');
+        }
+
+        const { scrubbedText, hadSecrets } = redactSecrets(parsed.data.rawNotes);
+        const sorted = await sortNotesIntoBrief(scrubbedText, 'personal_box');
+        const catRes = await categorizeUpdateTopics(scrubbedText, sorted.sortedBrief, '', { useAi: true });
+
+        const t = now();
+        const nowIso = new Date(t).toISOString();
+        const authorName = String(user.name || (user.email || '').split('@')[0] || 'Member').slice(0, 80);
+        const topicId = `topic_${t}_${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
+        const topicRecord = {
+            id: topicId,
+            kind: USER_TOPIC_KIND,
+            topic: '__user_topic_update__',
+            shortTitle: catRes.shortTitle,
+            categories: catRes.categories,
+            sortedBrief: sorted.sortedBrief,
+            modelUsed: sorted.modelUsed,
+            authorUid: user.uid,
+            authorName,
+            hasUploads: false,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            tag: 'aifoundation',
+            businessId: '#aifoundation'
+        };
+
+        const topicWrite = await firebase.writeDocument(CHAT_COLLECTION, topicId, topicRecord, false);
+        if (!topicWrite || !topicWrite.success) throw httpError(503, 'Could not publish your update to Topics Chat right now.');
+
+        const sim = await findSimilarMemberProjects(user, scrubbedText, {
+            useAi: true,
+            myCategories: catRes.categories
+        });
+
+        const noteDoc = {
+            uid: user.uid,
+            rawNotes: scrubbedText,
+            shortTitle: catRes.shortTitle,
+            categories: catRes.categories,
+            sortedBrief: sorted.sortedBrief,
+            modelUsed: sorted.modelUsed,
+            published: true,
+            publishedTopicId: topicId,
+            similarProjectsCache: sim.cacheEntries,
+            updatedAt: nowIso,
+            tag: 'aifoundation',
+            businessId: '#aifoundation'
+        };
+        await firebase.writeDocument(NOTES_COLLECTION, user.uid, noteDoc, true);
+
+        const notifiedPeers = [];
+        const myExcerpt = cleanExcerptText(sorted.sortedBrief, scrubbedText, 180);
+        for (let i = 0; i < sim.matches.length; i++) {
+            const match = sim.matches[i];
+            const sortedPair = [user.uid, match.peerUid].sort();
+            const threadKey = `dm_${sortedPair[0]}__${sortedPair[1]}`;
+            const sharedTopicLabels = (Array.isArray(match.sharedTopics) && match.sharedTopics.length)
+                ? match.sharedTopics
+                : catRes.categories.slice(0, 3);
+            const topicHint = sharedTopicLabels.length ? ` [${sharedTopicLabels.join(', ')}]` : '';
+
+            const peerMsgId = `mmsg_${t + i * 2}_${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`;
+            const selfMsgId = `mmsg_${t + i * 2 + 1}_${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`;
+            const peerNotice = {
+                id: peerMsgId,
+                kind: PROJECT_MATCH_NOTICE_KIND,
+                notifyForUid: match.peerUid,
+                threadKey,
+                appointmentId: '',
+                peerUid: user.uid,
+                senderUid: user.uid,
+                senderName: authorName,
+                relatedTopicId: topicId,
+                sharedTopics: sharedTopicLabels,
+                text: `[Similar Project Update]${topicHint} ${authorName} posted "${catRes.shortTitle}": ${myExcerpt}`,
+                links: [],
+                hasUploads: false,
+                createdAt: nowIso,
+                tag: 'aifoundation',
+                businessId: '#aifoundation'
+            };
+            const selfNotice = {
+                id: selfMsgId,
+                kind: PROJECT_MATCH_NOTICE_KIND,
+                notifyForUid: user.uid,
+                threadKey,
+                appointmentId: '',
+                peerUid: match.peerUid,
+                senderUid: match.peerUid,
+                senderName: match.displayName,
+                relatedTopicId: topicId,
+                sharedTopics: sharedTopicLabels,
+                text: `[Similar Project Match]${topicHint} ${match.displayName} has a similar project: ${match.projectSummary}`,
+                links: [],
+                hasUploads: false,
+                createdAt: nowIso,
+                tag: 'aifoundation',
+                businessId: '#aifoundation'
+            };
+            const [w1, w2] = await Promise.all([
+                firebase.writeDocument(MEMBER_MESSAGES_COLLECTION, peerMsgId, peerNotice, false).catch(() => null),
+                firebase.writeDocument(MEMBER_MESSAGES_COLLECTION, selfMsgId, selfNotice, false).catch(() => null)
+            ]);
+            if (w1 && w1.success && w2 && w2.success) {
+                notifiedPeers.push({
+                    peerUid: match.peerUid,
+                    displayName: match.displayName,
+                    sharedTopics: sharedTopicLabels
+                });
+            }
+        }
+
+        const matchNotifications = await listMatchNotifications(user);
+        return {
+            publishedTopic: mapPublishedTopic({ id: topicId, fields: topicRecord }, new Map(), user),
+            personalBox: {
+                rawNotes: noteDoc.rawNotes,
+                shortTitle: noteDoc.shortTitle,
+                categories: noteDoc.categories,
+                sortedBrief: noteDoc.sortedBrief,
+                published: true,
+                publishedTopicId: topicId,
+                updatedAt: noteDoc.updatedAt,
+                modelUsed: noteDoc.modelUsed
+            },
+            similarProjects: sim.matches,
+            notifiedPeers,
+            matchNotifications,
+            hadSecrets
+        };
+    }
+
+    async function postTopicReply(user, topicId, body) {
+        await assertChatAccess(user);
+        rejectUploads(body);
+        const targetId = String(topicId || '').trim();
+        if (!TOPIC_UPDATE_ID_PATTERN.test(targetId)) throw httpError(400, 'Invalid topic ID.');
+        const parsed = TopicReplySchema.safeParse(body || {});
+        if (!parsed.success) throw httpError(400, parsed.error.issues[0]?.message || 'Write a reply first.');
+
+        const parentRes = await firebase.readDocument(CHAT_COLLECTION, targetId);
+        if (!parentRes || !parentRes.ok) throw httpError(503, 'Topic cannot be verified right now.');
+        if (!parentRes.data || parentRes.data.kind !== USER_TOPIC_KIND) throw httpError(404, 'Topic not found.');
+
+        const t = now();
+        if (t - (lastPostAt.get(user.uid) || 0) < CHAT_MIN_INTERVAL_MS) {
+            throw httpError(429, 'Please wait a moment before sending another reply.');
+        }
+        lastPostAt.set(user.uid, t);
+
+        const id = `trep_${t}_${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`;
+        const authorName = String(user.name || (user.email || '').split('@')[0] || 'Member').slice(0, 80);
+        const replyRecord = {
+            id,
+            kind: USER_TOPIC_REPLY_KIND,
+            topic: '__user_topic_reply__',
+            parentTopicId: targetId,
+            text: parsed.data.text,
+            links: extractUrls(parsed.data.text),
+            hasUploads: false,
+            authorUid: user.uid,
+            authorName,
+            createdAt: new Date(t).toISOString(),
+            tag: 'aifoundation',
+            businessId: '#aifoundation'
+        };
+        const write = await firebase.writeDocument(CHAT_COLLECTION, id, replyRecord, false);
+        if (!write || !write.success) throw httpError(503, 'Could not post reply right now.');
+        return {
+            id,
+            parentTopicId: targetId,
+            text: replyRecord.text,
+            authorName,
+            createdAt: replyRecord.createdAt,
+            mine: true,
+            canDelete: true
+        };
+    }
+
+    async function deletePublishedTopic(user, topicId, body) {
+        await assertChatAccess(user);
+        const targetId = String(topicId || '').trim();
+        if (!TOPIC_UPDATE_ID_PATTERN.test(targetId)) throw httpError(400, 'Invalid topic ID.');
+        const parsed = ClearConfirmSchema.safeParse(body || {});
+        if (!parsed.success) throw httpError(400, 'Confirm delete first.');
+
+        const read = await firebase.readDocument(CHAT_COLLECTION, targetId);
+        if (!read || !read.ok) throw httpError(503, 'Topics feed cannot be reached right now.');
+        if (!read.data || read.data.kind !== USER_TOPIC_KIND) throw httpError(404, 'Topic not found.');
+        if (read.data.authorUid !== user.uid && !user.isAdmin && !user.isSuperAdmin) {
+            throw httpError(403, 'You can only delete your own published topic.');
+        }
+        const del = await firebase.deleteDocument(CHAT_COLLECTION, targetId);
+        if (!del || !del.success) throw httpError(503, 'Could not delete topic right now.');
+
+        if (typeof firebase.listDocuments === 'function') {
+            const allDocs = await firebase.listDocuments(CHAT_COLLECTION).catch(() => []);
+            for (const d of (Array.isArray(allDocs) ? allDocs : [])) {
+                if (d && d.id && d.fields && d.fields.kind === USER_TOPIC_REPLY_KIND && d.fields.parentTopicId === targetId) {
+                    await firebase.deleteDocument(CHAT_COLLECTION, d.id).catch(() => null);
+                }
+            }
+        }
+        return { deleted: targetId };
+    }
+
+    async function dismissMatchNotification(user, id, body) {
+        await assertChatAccess(user);
+        if (!DIRECT_MSG_ID_PATTERN.test(String(id || ''))) throw httpError(400, 'Invalid notification ID.');
+        const parsed = ClearConfirmSchema.safeParse(body || {});
+        if (!parsed.success) throw httpError(400, 'Confirm delete first.');
+        const read = await firebase.readDocument(MEMBER_MESSAGES_COLLECTION, id);
+        if (!read || !read.ok) throw httpError(503, 'Notifications cannot be reached right now.');
+        if (!read.data) throw httpError(404, 'Notification not found.');
+        if (read.data.notifyForUid !== user.uid && !user.isSuperAdmin) {
+            throw httpError(403, 'You can only clear your own match notifications.');
+        }
+        const del = await firebase.deleteDocument(MEMBER_MESSAGES_COLLECTION, id);
+        if (!del || !del.success) throw httpError(503, 'Could not dismiss notification.');
+        return { deleted: id };
     }
 
     async function clearPersonalBox(user, body) {
@@ -1100,6 +1620,13 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
     function mapAppointment(id, f, user) {
         const organizerUid = String(f.organizerUid || '');
         const inviteeUid = String(f.inviteeUid || '');
+        const inviteeUids = Array.isArray(f.inviteeUids) && f.inviteeUids.length
+            ? f.inviteeUids.map(String)
+            : (inviteeUid ? [inviteeUid] : []);
+        const inviteeNames = Array.isArray(f.inviteeNames) && f.inviteeNames.length
+            ? f.inviteeNames.map(String)
+            : (f.inviteeName ? [String(f.inviteeName)] : ['Member']);
+        const isInvitee = inviteeUid === user.uid || inviteeUids.includes(user.uid);
         return {
             id,
             title: String(f.title || ''),
@@ -1111,10 +1638,12 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             organizerUid,
             organizerName: String(f.organizerName || 'Member'),
             inviteeUid,
-            inviteeName: String(f.inviteeName || 'Member'),
+            inviteeUids,
+            inviteeName: inviteeNames.join(', '),
+            inviteeNames,
             createdAt: String(f.createdAt || ''),
             mine: organizerUid === user.uid,
-            canRespond: inviteeUid === user.uid || Boolean(user.isSuperAdmin),
+            canRespond: isInvitee || Boolean(user.isSuperAdmin),
             canDelete: organizerUid === user.uid || Boolean(user.isSuperAdmin)
         };
     }
@@ -1125,7 +1654,10 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         if (!Array.isArray(docs)) throw httpError(503, 'Calendar appointments cannot be reached right now.');
         return docs
             .filter(d => d && d.id && d.fields)
-            .filter(d => user.isSuperAdmin || d.fields.organizerUid === user.uid || d.fields.inviteeUid === user.uid)
+            .filter(d => {
+                if (user.isSuperAdmin || d.fields.organizerUid === user.uid || d.fields.inviteeUid === user.uid) return true;
+                return Array.isArray(d.fields.inviteeUids) && d.fields.inviteeUids.includes(user.uid);
+            })
             .map(d => mapAppointment(d.id, d.fields, user))
             .sort((a, b) => a.startAt.localeCompare(b.startAt));
     }
@@ -1136,20 +1668,29 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         const parsed = AppointmentCreateSchema.safeParse(body || {});
         if (!parsed.success) throw httpError(400, parsed.error.issues[0]?.message || 'Check appointment fields.');
 
-        const { inviteeUid, title, startAt, durationMinutes = 30, meetingUrl = '', notes = '' } = parsed.data;
-        if (inviteeUid === user.uid) throw httpError(400, 'Choose another user for your appointment.');
+        const { inviteeUid, inviteeUids, title, startAt, durationMinutes = 30, meetingUrl = '', notes = '' } = parsed.data;
+        const requestedUids = [...new Set([
+            ...(Array.isArray(inviteeUids) ? inviteeUids : []),
+            ...(inviteeUid ? [inviteeUid] : [])
+        ])].filter(uid => uid !== user.uid);
+        if (!requestedUids.length) throw httpError(400, 'Choose another user for your appointment.');
         const startDate = new Date(startAt);
         if (Number.isNaN(startDate.getTime())) throw httpError(400, 'Choose a valid appointment date and time.');
 
         const safeUrl = safeMeetingUrl(meetingUrl);
-        const inviteeRes = await firebase.readDocument('users', inviteeUid);
-        const invitee = inviteeRes && inviteeRes.ok ? inviteeRes.data : null;
-        if (!invitee) throw httpError(404, 'Selected member was not found.');
+        const resolvedInvitees = [];
+        for (const targetUid of requestedUids) {
+            const inviteeRes = await firebase.readDocument('users', targetUid);
+            const invitee = inviteeRes && inviteeRes.ok ? inviteeRes.data : null;
+            if (!invitee) throw httpError(404, 'Selected member was not found.');
+            const name = String(invitee.displayName || (invitee.email || '').split('@')[0] || 'Member').slice(0, 80);
+            resolvedInvitees.push({ uid: targetUid, name });
+        }
 
         const t = now();
         const id = `apt_${t}_${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`;
         const organizerName = String(user.name || (user.email || '').split('@')[0] || 'Member').slice(0, 80);
-        const inviteeName = String(invitee.displayName || (invitee.email || '').split('@')[0] || 'Member').slice(0, 80);
+        const primaryInvitee = resolvedInvitees[0];
         const payload = {
             id,
             title,
@@ -1160,8 +1701,11 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             status: 'pending',
             organizerUid: user.uid,
             organizerName,
-            inviteeUid,
-            inviteeName,
+            inviteeUid: primaryInvitee.uid,
+            inviteeUids: resolvedInvitees.map(x => x.uid),
+            inviteeName: resolvedInvitees.map(x => x.name).join(', '),
+            inviteeNames: resolvedInvitees.map(x => x.name),
+            participantUids: [user.uid, ...resolvedInvitees.map(x => x.uid)],
             createdAt: new Date(t).toISOString(),
             tag: 'aifoundation',
             businessId: '#aifoundation'
@@ -1179,7 +1723,9 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         const read = await firebase.readDocument(APPOINTMENTS_COLLECTION, id);
         if (!read || !read.ok) throw httpError(503, 'Calendar cannot be reached right now.');
         if (!read.data) throw httpError(404, 'Appointment not found.');
-        if (read.data.inviteeUid !== user.uid && !user.isSuperAdmin) {
+        const isInvitee = read.data.inviteeUid === user.uid ||
+            (Array.isArray(read.data.inviteeUids) && read.data.inviteeUids.includes(user.uid));
+        if (!isInvitee && !user.isSuperAdmin) {
             throw httpError(403, 'Only the invited user or a SuperAdmin can accept or decline this appointment.');
         }
         const updatedAt = new Date(now()).toISOString();
@@ -1204,25 +1750,145 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         return { deleted: id };
     }
 
-    async function resolveMessageThread(user, { appointmentId, peerUid }) {
+    async function resolveParticipantProfiles(uids) {
+        const profiles = [];
+        for (const uid of uids) {
+            const res = await firebase.readDocument('users', uid).catch(() => null);
+            const f = res && res.ok && res.data ? res.data : {};
+            const name = String(f.displayName || (f.email || '').split('@')[0] || 'Member').slice(0, 80);
+            profiles.push({ uid, displayName: name });
+        }
+        return profiles;
+    }
+
+    function mapMemberThread(id, f, user) {
+        const participantUids = Array.isArray(f.participantUids) ? f.participantUids.map(String) : [];
+        const participantNames = Array.isArray(f.participantNames) ? f.participantNames.map(String) : [];
+        const participants = participantUids.map((uid, idx) => ({
+            uid,
+            displayName: participantNames[idx] || 'Member'
+        }));
+        const fallbackTitle = participants
+            .filter(p => p.uid !== user.uid)
+            .map(p => p.displayName)
+            .join(', ') || 'Group Message';
+        return {
+            id,
+            title: String(f.title || fallbackTitle),
+            participantUids,
+            participants,
+            createdAt: String(f.createdAt || ''),
+            updatedAt: String(f.updatedAt || f.createdAt || ''),
+            canAddMembers: participantUids.includes(user.uid) || Boolean(user.isSuperAdmin)
+        };
+    }
+
+    async function listMemberThreads(user) {
+        await assertChatAccess(user);
+        if (typeof firebase.listDocuments !== 'function') return { threads: [] };
+        const docs = await firebase.listDocuments(MEMBER_MESSAGES_COLLECTION);
+        if (!Array.isArray(docs)) throw httpError(503, 'Message threads cannot be reached right now.');
+        const threads = docs
+            .filter(d => d && d.id && d.fields && d.fields.kind === MEMBER_THREAD_KIND)
+            .filter(d => user.isSuperAdmin || (Array.isArray(d.fields.participantUids) && d.fields.participantUids.includes(user.uid)))
+            .map(d => mapMemberThread(d.id, d.fields, user))
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        return { threads };
+    }
+
+    async function createMemberThread(user, body) {
+        await assertChatAccess(user);
+        rejectUploads(body);
+        const parsed = ThreadCreateSchema.safeParse(body || {});
+        if (!parsed.success) throw httpError(400, parsed.error.issues[0]?.message || 'Select members for the thread.');
+        const uniqueUids = [...new Set([user.uid, ...parsed.data.participantUids])];
+        if (uniqueUids.length < 2) throw httpError(400, 'Add at least one other member to start a message thread.');
+
+        const profiles = await resolveParticipantProfiles(uniqueUids);
+        const t = now();
+        const nowIso = new Date(t).toISOString();
+        const id = `thread_${t}_${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
+        const defaultTitle = profiles.map(p => p.displayName).join(', ').slice(0, 120);
+        const record = {
+            id,
+            kind: MEMBER_THREAD_KIND,
+            title: parsed.data.title || defaultTitle,
+            participantUids: profiles.map(p => p.uid),
+            participantNames: profiles.map(p => p.displayName),
+            createdByUid: user.uid,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            tag: 'aifoundation',
+            businessId: '#aifoundation'
+        };
+        const write = await firebase.writeDocument(MEMBER_MESSAGES_COLLECTION, id, record, false);
+        if (!write || !write.success) throw httpError(503, 'Could not create message thread right now.');
+        return { thread: mapMemberThread(id, record, user) };
+    }
+
+    async function addThreadParticipants(user, threadId, body) {
+        await assertChatAccess(user);
+        rejectUploads(body);
+        const targetId = String(threadId || '').trim();
+        if (!THREAD_ID_PATTERN.test(targetId)) throw httpError(400, 'Invalid thread ID.');
+        const parsed = ThreadAddMembersSchema.safeParse(body || {});
+        if (!parsed.success) throw httpError(400, parsed.error.issues[0]?.message || 'Select a member to add.');
+
+        const read = await firebase.readDocument(MEMBER_MESSAGES_COLLECTION, targetId);
+        if (!read || !read.ok) throw httpError(503, 'Message thread cannot be reached right now.');
+        if (!read.data || read.data.kind !== MEMBER_THREAD_KIND) throw httpError(404, 'Message thread not found.');
+        const existingUids = Array.isArray(read.data.participantUids) ? read.data.participantUids.map(String) : [];
+        if (!user.isSuperAdmin && !existingUids.includes(user.uid)) {
+            throw httpError(403, 'Only participants can add members to this thread.');
+        }
+
+        const mergedUids = [...new Set([...existingUids, ...parsed.data.participantUids])].slice(0, 25);
+        const profiles = await resolveParticipantProfiles(mergedUids);
+        const nowIso = new Date(now()).toISOString();
+        const update = {
+            participantUids: profiles.map(p => p.uid),
+            participantNames: profiles.map(p => p.displayName),
+            title: profiles.map(p => p.displayName).join(', ').slice(0, 120),
+            updatedAt: nowIso
+        };
+        const write = await firebase.writeDocument(MEMBER_MESSAGES_COLLECTION, targetId, update, true);
+        if (!write || !write.success) throw httpError(503, 'Could not update thread participants right now.');
+        return { thread: mapMemberThread(targetId, { ...read.data, ...update }, user) };
+    }
+
+    async function resolveMessageThread(user, { appointmentId, peerUid, threadId }) {
+        if (threadId) {
+            if (!THREAD_ID_PATTERN.test(String(threadId))) throw httpError(400, 'Invalid thread ID.');
+            const read = await firebase.readDocument(MEMBER_MESSAGES_COLLECTION, threadId);
+            if (!read || !read.ok) throw httpError(503, 'Message thread could not be verified.');
+            if (!read.data || read.data.kind !== MEMBER_THREAD_KIND) throw httpError(404, 'Message thread not found.');
+            const participants = Array.isArray(read.data.participantUids) ? read.data.participantUids : [];
+            if (!user.isSuperAdmin && !participants.includes(user.uid)) {
+                throw httpError(403, 'You are not a participant in this message thread.');
+            }
+            return { threadKey: `grp_${threadId}`, appointmentId: '', peerUid: '', threadId };
+        }
         if (appointmentId) {
             if (!APPOINTMENT_ID_PATTERN.test(String(appointmentId))) throw httpError(400, 'Invalid appointment ID.');
             const aptRes = await firebase.readDocument(APPOINTMENTS_COLLECTION, appointmentId);
             if (!aptRes || !aptRes.ok) throw httpError(503, 'Appointment could not be verified.');
             if (!aptRes.data) throw httpError(404, 'Appointment not found.');
             const apt = aptRes.data;
-            if (!user.isSuperAdmin && apt.organizerUid !== user.uid && apt.inviteeUid !== user.uid) {
+            const isAptMember = apt.organizerUid === user.uid ||
+                apt.inviteeUid === user.uid ||
+                (Array.isArray(apt.inviteeUids) && apt.inviteeUids.includes(user.uid));
+            if (!user.isSuperAdmin && !isAptMember) {
                 throw httpError(403, 'You are not a participant in this appointment.');
             }
             const resolvedPeer = apt.organizerUid === user.uid ? apt.inviteeUid : apt.organizerUid;
-            return { threadKey: `apt_${appointmentId}`, appointmentId, peerUid: resolvedPeer };
+            return { threadKey: `apt_${appointmentId}`, appointmentId, peerUid: resolvedPeer, threadId: '' };
         }
         if (peerUid) {
             if (!UID_PATTERN.test(String(peerUid))) throw httpError(400, 'Invalid recipient.');
             const sorted = [user.uid, String(peerUid)].sort();
-            return { threadKey: `dm_${sorted[0]}__${sorted[1]}`, appointmentId: '', peerUid: String(peerUid) };
+            return { threadKey: `dm_${sorted[0]}__${sorted[1]}`, appointmentId: '', peerUid: String(peerUid), threadId: '' };
         }
-        throw httpError(400, 'Choose an appointment or member to message.');
+        throw httpError(400, 'Choose a thread, appointment, or member to message.');
     }
 
     async function listMemberMessages(user, query = {}) {
@@ -1231,15 +1897,17 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         const rows = await firebase.queryDocuments(MEMBER_MESSAGES_COLLECTION, { where: [{ field: 'threadKey', op: '==', value: threadKey }] });
         if (!rows) throw httpError(503, 'Member messages cannot be reached right now.');
         return rows
+            .filter(r => !r.fields.notifyForUid || r.fields.notifyForUid === user.uid)
             .map(r => ({
                 id: r.id,
                 threadKey: String(r.fields.threadKey || ''),
                 appointmentId: String(r.fields.appointmentId || ''),
+                kind: String(r.fields.kind || ''),
                 text: String(r.fields.text || ''),
                 senderName: String(r.fields.senderName || 'Member'),
                 createdAt: String(r.fields.createdAt || ''),
-                mine: r.fields.senderUid === user.uid,
-                canDelete: r.fields.senderUid === user.uid || Boolean(user.isAdmin || user.isSuperAdmin)
+                mine: r.fields.senderUid === user.uid && r.fields.kind !== PROJECT_MATCH_NOTICE_KIND,
+                canDelete: r.fields.senderUid === user.uid || r.fields.notifyForUid === user.uid || Boolean(user.isAdmin || user.isSuperAdmin)
             }))
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
             .slice(-CHAT_MESSAGE_LIMIT);
@@ -1297,7 +1965,7 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         const read = await firebase.readDocument(MEMBER_MESSAGES_COLLECTION, id);
         if (!read || !read.ok) throw httpError(503, 'Messages cannot be reached right now.');
         if (!read.data) throw httpError(404, 'Message not found.');
-        if (read.data.senderUid !== user.uid && !user.isAdmin && !user.isSuperAdmin) {
+        if (read.data.senderUid !== user.uid && read.data.notifyForUid !== user.uid && !user.isAdmin && !user.isSuperAdmin) {
             throw httpError(403, 'You can only delete your own messages.');
         }
         const del = await firebase.deleteDocument(MEMBER_MESSAGES_COLLECTION, id);
@@ -1310,7 +1978,9 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         createCheckout, confirmCheckout, createPortal, syncSubscription, handleWebhookEvent,
         listMessages, postMessage, deleteMessage,
         getNotesAndBriefs, saveSuperAdminBrief, deleteSuperAdminBrief, savePersonalBox, clearPersonalBox,
+        listPublishedTopics, publishUserTopicUpdate, postTopicReply, deletePublishedTopic, dismissMatchNotification,
         listDirectory, listAppointments, createAppointment, respondAppointment, deleteAppointment,
+        listMemberThreads, createMemberThread, addThreadParticipants,
         listMemberMessages, postMemberMessage, deleteMemberMessage
     };
 }
@@ -1333,6 +2003,7 @@ module.exports = {
     redactSecrets,
     extractUrls,
     deriveShortTitle,
+    deterministicCategorizeTopics,
     isActiveRecord,
     isAccessCodeEnabled,
     publicStatus,

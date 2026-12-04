@@ -32,7 +32,7 @@ AI-4  Message Box (message-box.js) - NOT an AI system; AI assistant logs are exc
                                           AI_SKILLS_ENABLED kill switch).
 8  Operation ........................... MEETS CRITERIA - Section 3 controls.
 9  Performance evaluation .............. MEETS CRITERIA - tests/members-hub.test.js verifies AI path and
-                                          fallback; npm test 151/151 passed 2026-12-03.
+                                          fallback; npm test 154/154 passed 2026-12-04.
 10 Improvement ......................... MEETS CRITERIA - nextinstructions.txt backlog reviewed each session.
 
 ==========================================================================================
@@ -105,3 +105,14 @@ R5 Cross-user data exposure ............ Mitigated: per-uid storage, server-writ
               the heading/preview visible until expanded (no AI logic changed).
 2026-12-03  Contact Us auth session reuse evaluated:
             - NOT AFFECTED (pure client auth UI state sync between Google Sign-In and Contact Us chat panel).
+2026-12-04  Members Hub RBAC tab removal evaluated:
+            - NOT AFFECTED (UI cleanup only; removes RBAC tab from Members Hub dialog with zero AI changes).
+2026-12-04  Multi-topic AI categorization & bi-directional project match notifications evaluated:
+            - Added categorizeUpdateTopics (AiCategorizeTopicsSchema, 1-5 topic tags per update, default
+              gemini-3.5-flash-lite with deterministic multi-topic fallback, AI always creates shortTitle) and
+              bi-directional match messaging triggered only after explicit user confirmation ({ confirmSubmit: true }).
+            - Controls affected: A.4, A.5, A.6, A.7, A.8, A.9, A.10 (redacted inputs, opaque C1..C8 peer IDs,
+              schema-validated JSON outputs, 2-step Submit to Topics Chat confirmation before public publishing).
+2026-12-04  Members Hub Calendar/Messages tab split & multi-user threads/meetings evaluated:
+            - NOT AFFECTED (deterministic tab ordering, group thread management, and multi-user calendar booking;
+              no AI involvement).

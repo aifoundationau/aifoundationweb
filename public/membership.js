@@ -1,5 +1,5 @@
 // AI Foundation - Annual Membership, University Access Code (SPECIAL_ACCESS_CODE), Members Hub
-// (Topics Chat, SuperAdmin Notes -> AI Brief, Personal Information Box, Member Calendar & URL Messaging, RBAC)
+// (Topics Chat, SuperAdmin Notes -> AI Brief, Updates & AI Brief, Member Calendar & URL Messaging)
 // NOTE: Strictly builds pure DOM nodes (never using the forbidden string property).
 (() => {
     'use strict';
@@ -9,47 +9,44 @@
         join: $('membershipJoinBtn'), chat: $('membershipChatBtn'), telegram: $('membershipTelegramLink'), manage: $('membershipManageBtn'),
         accessBox: $('membershipAccessBox'), accessRow: $('membershipAccessRow'), accessInput: $('membershipAccessCodeInput'),
         verifyCodeBtn: $('membershipVerifyCodeBtn'), codeGoogleBtn: $('membershipCodeGoogleBtn'),
-        dialog: $('membersChatDialog'), topics: $('membersChatTopics'), log: $('membersChatLog'),
+        dialog: $('membersChatDialog'), matchInbox: $('membersMatchInbox'), topics: $('membersChatTopics'), log: $('membersChatLog'),
         form: $('membersChatForm'), input: $('membersChatInput'), send: $('membersChatSend'), chatMsg: $('membersChatMsg'),
         chatTelegram: $('membersChatTelegramLink'), search: $('membersChatSearch'), searchCount: $('membersChatSearchCount'),
-        tabTopics: $('membersTabTopicsBtn'), tabNotes: $('membersTabNotesBtn'), tabCalendar: $('membersTabCalendarBtn'), tabRbac: $('membersTabRbacBtn'),
-        panelTopics: $('membersPanelTopics'), panelNotes: $('membersPanelNotes'), panelCalendar: $('membersPanelCalendar'), panelRbac: $('membersPanelRbac'),
-        saCard: $('superadminBriefCard'), saCardToggle: $('superadminCardToggleBtn'),
-        saCardChevron: $('superadminCardChevron'), saCardPreview: $('superadminCollapsedPreview'),
-        saCardBody: $('superadminCardBody'), saEditorWrap: $('superadminEditorWrap'),
-        saEditorToggle: $('superadminEditorToggleBtn'), saRawEditor: $('superadminRawEditor'),
-        saTitleInput: $('superadminBriefTitleInput'),
-        saRawInput: $('superadminRawNotesInput'), saSortBtn: $('superadminSortBriefBtn'),
-        saBriefDisplay: $('superadminBriefDisplay'), saBriefMeta: $('superadminBriefMeta'),
-        personalInput: $('personalRawNotesInput'), personalSaveBtn: $('personalSaveNotesBtn'), personalSortBtn: $('personalSortBriefBtn'),
+        tabNotes: $('membersTabNotesBtn'), tabTopics: $('membersTabTopicsBtn'), tabMessages: $('membersTabMessagesBtn'),
+        panelNotes: $('membersPanelNotes'), panelTopics: $('membersPanelTopics'), panelCalendar: $('membersPanelCalendar'), panelMessages: $('membersPanelMessages'),
+        personalInput: $('personalRawNotesInput'),
+        personalPublishBtn: $('personalPublishBtn'), personalConfirmPublishBtn: $('personalConfirmPublishBtn'), personalCancelPublishBtn: $('personalCancelPublishBtn'),
         personalClearBtn: $('personalClearBtn'), personalConfirmClearBtn: $('personalConfirmClearBtn'),
+        personalTopicPills: $('personalTopicPills'),
         personalBriefDisplay: $('personalBriefDisplay'), personalBriefMeta: $('personalBriefMeta'),
         personalSimilar: $('personalSimilarProjects'),
-        calPrevBtn: $('membersCalendarPrevBtn'), calNextBtn: $('membersCalendarNextBtn'), calTitle: $('membersCalendarTitle'), calGrid: $('membersCalendarGrid'),
-        aptForm: $('membersAppointmentForm'), aptInvitee: $('appointmentInviteeSelect'), aptTitle: $('appointmentTitleInput'),
+        calBackBtn: $('calendarBackToMsgBtn'), calPrevBtn: $('membersCalendarPrevBtn'), calNextBtn: $('membersCalendarNextBtn'), calTitle: $('membersCalendarTitle'), calGrid: $('membersCalendarGrid'),
+        aptForm: $('membersAppointmentForm'), aptInvitee: $('appointmentInviteeSelect'), aptExtraInvitees: $('appointmentExtraInvitees'), aptTitle: $('appointmentTitleInput'),
         aptDate: $('appointmentDateInput'), aptTime: $('appointmentTimeInput'), aptDuration: $('appointmentDurationSelect'),
         aptUrl: $('appointmentUrlInput'), aptCreateBtn: $('appointmentCreateBtn'), aptList: $('membersAppointmentsList'),
-        dmPanel: $('membersDirectMsgPanel'), dmTarget: $('memberMsgTargetSelect'), dmLog: $('memberMsgLog'),
-        dmForm: $('memberMsgForm'), dmInput: $('memberMsgInput'), dmSendBtn: $('memberMsgSendBtn'),
-        rbacSearch: $('rbacUserSearchInput'), rbacList: $('rbacUsersList'), rbacAuditList: $('rbacAuditList')
+        dmPanel: $('membersDirectMsgPanel'), msgSetupMeetingBtn: $('msgSetupMeetingBtn'), dmTarget: $('memberMsgTargetSelect'),
+        msgAddMemberSelect: $('msgAddMemberSelect'), msgAddMemberBtn: $('msgAddMemberBtn'), msgParticipants: $('memberMsgParticipants'),
+        dmLog: $('memberMsgLog'), dmForm: $('memberMsgForm'), dmInput: $('memberMsgInput'), dmSendBtn: $('memberMsgSendBtn')
     };
     if (!els.section) return;
 
     const PENDING_CODE_KEY = 'aif_pending_access_code';
     let status = null;
     let publicConfig = { accessCodeEnabled: true };
-    let currentTopic = 'joint-projects';
-    let activeHubTab = 'topics';
-    let canModerate = false;
+    let selectedCategory = 'all';
+    let expandedTopicId = '';
+    let activeHubTab = 'notes';
     let isSuperAdminUserFlag = false;
     let pollTimer = null;
     let verifiedPendingCode = '';
-    let messages = [];
+    let publishedTopics = [];
+    let availableCategories = [];
+    let matchNotifications = [];
     let directoryMembers = [];
     let appointments = [];
+    let memberThreads = [];
     let directMessages = [];
-    let rbacData = { users: [], auditLogs: [] };
-    let latestSaBriefCount = 0;
+    const selectedMeetingInvitees = new Set();
     let latestSimilarMatches = [];
     const dismissedMatchUids = new Set();
     let calCursor = new Date();
@@ -88,26 +85,6 @@
         try { await fn(); } finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
     }
 
-    function setSuperAdminEditorOpen(open) {
-        const allow = Boolean(open && isSuperAdminUserFlag);
-        show(els.saRawEditor, allow);
-        if (els.saEditorToggle) els.saEditorToggle.setAttribute('aria-expanded', String(allow));
-    }
-
-    function setSuperAdminCardOpen(open) {
-        const nextOpen = Boolean(open);
-        show(els.saCardBody, nextOpen);
-        if (els.saCard) els.saCard.classList.toggle('is-collapsed', !nextOpen);
-        if (els.saCardToggle) els.saCardToggle.setAttribute('aria-expanded', String(nextOpen));
-        if (els.saCardChevron) els.saCardChevron.className = nextOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
-        if (els.saBriefMeta) {
-            els.saBriefMeta.textContent = nextOpen
-                ? 'Collapse'
-                : (latestSaBriefCount ? `${latestSaBriefCount} brief${latestSaBriefCount === 1 ? '' : 's'} · Expand` : 'Expand');
-        }
-        if (!nextOpen) setSuperAdminEditorOpen(false);
-    }
-
     function render() {
         const signedIn = Boolean(currentUser());
         const member = Boolean(status && status.isMember);
@@ -131,9 +108,6 @@
         show(els.chatTelegram, member && Boolean(status.telegramUrl));
         if (els.chatTelegram && member && status.telegramUrl) els.chatTelegram.href = status.telegramUrl;
         show(els.manage, Boolean(status && status.status !== 'none' && !complimentary && !accessGrant));
-        show(els.tabRbac, isSuperAdminUserFlag);
-        show(els.saEditorWrap, isSuperAdminUserFlag);
-        if (!isSuperAdminUserFlag) setSuperAdminEditorOpen(false);
 
         if (complimentary) {
             els.state.textContent = 'Complimentary SuperAdmin membership · no charge';
@@ -366,93 +340,266 @@
     function switchHubTab(tabId) {
         activeHubTab = tabId;
         const map = [
-            ['topics', els.tabTopics, els.panelTopics],
             ['notes', els.tabNotes, els.panelNotes],
-            ['calendar', els.tabCalendar, els.panelCalendar],
-            ['rbac', els.tabRbac, els.panelRbac]
+            ['topics', els.tabTopics, els.panelTopics],
+            ['messages', els.tabMessages, els.panelMessages],
+            ['calendar', null, els.panelCalendar]
         ];
         map.forEach(([id, btn, panel]) => {
             const on = id === tabId;
-            if (btn) btn.setAttribute('aria-selected', String(on));
+            if (btn) btn.setAttribute('aria-selected', String(on || (tabId === 'calendar' && id === 'messages')));
             show(panel, on);
         });
         setMsg(els.chatMsg, '');
-        if (tabId === 'notes') { setSuperAdminCardOpen(false); loadNotesAndBriefs(); }
-        if (tabId === 'calendar') loadCalendarAndDirectory();
-        if (tabId === 'rbac' && isSuperAdminUserFlag) loadRbacUsers();
+        if (tabId === 'topics') loadMessages(false);
+        if (tabId === 'notes') loadNotesAndBriefs();
+        if (tabId === 'calendar' || tabId === 'messages') loadCalendarAndDirectory();
     }
-    [els.tabTopics, els.tabNotes, els.tabCalendar, els.tabRbac].forEach(btn => {
+    [els.tabNotes, els.tabTopics, els.tabMessages].forEach(btn => {
         if (btn) btn.addEventListener('click', () => switchHubTab(btn.dataset.hubTab));
     });
 
-    // ---- Topics Chat ----
+    // ---- Topics Chat (Rows of Collapsed AI-Categorized User Topics + Match Notifications) ----
+    function renderTopicPills(container, categories) {
+        if (!container) return;
+        const list = Array.isArray(categories) ? categories.filter(Boolean) : [];
+        if (!list.length) {
+            container.replaceChildren();
+            show(container, false);
+            return;
+        }
+        container.replaceChildren(...list.map(cat => {
+            const pill = document.createElement('span');
+            pill.className = 'members-topic-tag';
+            pill.textContent = cat;
+            return pill;
+        }));
+        show(container, true);
+    }
+
+    function renderMatchInbox() {
+        if (!els.matchInbox) return;
+        if (!matchNotifications.length) {
+            els.matchInbox.replaceChildren();
+            show(els.matchInbox, false);
+            return;
+        }
+        const head = document.createElement('div');
+        head.className = 'members-match-inbox-head';
+        const icon = document.createElement('i');
+        icon.className = 'fa-solid fa-bell';
+        icon.setAttribute('aria-hidden', 'true');
+        head.append(icon, ` Similar Project & Topic Messages (${matchNotifications.length})`);
+
+        const rows = matchNotifications.map(n => {
+            const item = document.createElement('div');
+            item.className = 'members-match-inbox-item';
+            item.dataset.testid = 'match-notification-item';
+            const txt = document.createElement('div');
+            renderMessageText(txt, n.text);
+            const actions = document.createElement('div');
+            actions.className = 'members-hub-btn-row';
+            if (n.peerUid) {
+                const openBtn = document.createElement('button');
+                openBtn.type = 'button';
+                openBtn.className = 'membership-btn membership-btn-primary';
+                openBtn.textContent = `Message ${n.peerName || 'Member'}`;
+                openBtn.dataset.agentId = 'match-inbox-open-btn';
+                openBtn.dataset.testid = 'match-inbox-open-btn';
+                openBtn.addEventListener('click', () => withBusy(openBtn, () => openDirectMessageWithPeer(n.peerUid, n.peerName || 'Member')));
+                actions.append(openBtn);
+            }
+            actions.append(twoStepDelete(async () => {
+                try {
+                    await api(`/api/members-hub/match-notifications/${encodeURIComponent(n.id)}`, {
+                        method: 'DELETE',
+                        body: JSON.stringify({ confirmDelete: true })
+                    });
+                    matchNotifications = matchNotifications.filter(x => x.id !== n.id);
+                    renderMatchInbox();
+                } catch (e) { setMsg(els.chatMsg, e.message, true); }
+            }, 'Dismiss', 'Confirm dismiss'));
+            item.append(txt, actions);
+            return item;
+        });
+
+        els.matchInbox.replaceChildren(head, ...rows);
+        show(els.matchInbox, true);
+    }
+
     function renderTopics() {
-        els.topics.replaceChildren(...((status && status.topics) || []).map(t => {
+        if (!els.topics) return;
+        const chips = [{ key: 'all', label: `All Topics (${publishedTopics.length})` }];
+        availableCategories.forEach(c => chips.push({ key: c.name.toLowerCase(), label: `${c.name} (${c.count})` }));
+        if (selectedCategory !== 'all' && !chips.some(c => c.key === selectedCategory)) {
+            selectedCategory = 'all';
+        }
+        els.topics.replaceChildren(...chips.map(c => {
             const b = document.createElement('button');
             b.type = 'button';
             b.className = 'members-chat-topic';
             b.setAttribute('role', 'tab');
-            b.setAttribute('aria-selected', String(t.id === currentTopic));
-            b.dataset.agentId = `members-chat-topic-${t.id}`;
-            b.dataset.testid = `members-chat-topic-${t.id}`;
-            b.textContent = t.label;
-            b.addEventListener('click', () => { currentTopic = t.id; renderTopics(); loadMessages(true); });
+            b.setAttribute('aria-selected', String(c.key === selectedCategory));
+            b.dataset.agentId = `members-chat-topic-${c.key.replace(/[^a-z0-9]+/g, '-')}`;
+            b.dataset.testid = `members-chat-topic-${c.key.replace(/[^a-z0-9]+/g, '-')}`;
+            b.textContent = c.label;
+            b.addEventListener('click', () => { selectedCategory = c.key; renderTopics(); renderLog(false); });
             return b;
         }));
     }
 
-    function messageItem(m, term = '') {
+    function updateTopicComposerPlaceholder() {
+        if (!els.input) return;
+        const active = publishedTopics.find(t => t.id === expandedTopicId);
+        els.input.placeholder = active
+            ? `Reply to "${active.shortTitle}" (https:// links allowed)...`
+            : 'Expand a topic row to reply, or type an update to open Updates & AI Brief...';
+    }
+
+    function topicRowItem(item, term = '') {
         const li = document.createElement('li');
-        li.className = `members-chat-item${m.mine ? ' is-mine' : ''}`;
-        li.dataset.id = m.id;
-        const meta = document.createElement('div');
-        meta.className = 'members-chat-meta';
-        const when = new Date(m.createdAt);
-        meta.textContent = `${m.mine ? 'You' : m.authorName} · ${Number.isNaN(when.getTime()) ? '' : when.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}`;
-        const text = document.createElement('p');
-        text.className = 'members-chat-text';
-        renderMessageText(text, m.text, term);
-        li.append(meta, text);
-        if (canModerate) {
-            li.append(twoStepDelete(async () => {
+        li.className = 'members-topic-row';
+        li.dataset.id = item.id;
+
+        const isOpen = expandedTopicId === item.id;
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'members-topic-row-toggle';
+        toggleBtn.setAttribute('aria-expanded', String(isOpen));
+        toggleBtn.dataset.agentId = 'topic-row-toggle-btn';
+        toggleBtn.dataset.testid = 'topic-row-toggle-btn';
+
+        const chev = document.createElement('i');
+        chev.className = isOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
+        chev.setAttribute('aria-hidden', 'true');
+
+        const main = document.createElement('span');
+        main.className = 'members-topic-row-main';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'members-topic-row-title';
+        renderMessageText(titleEl, item.shortTitle, term);
+        const metaEl = document.createElement('span');
+        metaEl.className = 'members-topic-row-meta';
+        const when = formatDate(item.createdAt);
+        metaEl.textContent = `${item.mine ? 'You' : item.authorName}${when ? ' · ' + when : ''}${item.replyCount ? ` · ${item.replyCount} repl${item.replyCount === 1 ? 'y' : 'ies'}` : ''}`;
+
+        const tagRow = document.createElement('span');
+        tagRow.className = 'members-topic-pills-row';
+        (item.categories || []).forEach(cat => {
+            const pill = document.createElement('span');
+            pill.className = 'members-topic-tag';
+            pill.textContent = cat;
+            tagRow.append(pill);
+        });
+        main.append(titleEl, metaEl, tagRow);
+
+        const hint = document.createElement('span');
+        hint.className = 'members-sa-expand-hint';
+        hint.textContent = isOpen ? 'Collapse' : 'Expand';
+        toggleBtn.append(chev, main, hint);
+
+        const bodyDiv = document.createElement('div');
+        bodyDiv.className = 'members-topic-row-body';
+        bodyDiv.hidden = !isOpen;
+
+        const briefDiv = document.createElement('div');
+        briefDiv.className = 'members-brief-text';
+        renderMessageText(briefDiv, item.sortedBrief, term);
+        bodyDiv.append(briefDiv);
+
+        const actionRow = document.createElement('div');
+        actionRow.className = 'members-hub-btn-row';
+        if (!item.mine && item.peerUid) {
+            const msgBtn = document.createElement('button');
+            msgBtn.type = 'button';
+            msgBtn.className = 'membership-btn membership-btn-secondary';
+            msgBtn.textContent = `Message ${item.authorName}`;
+            msgBtn.dataset.agentId = 'topic-message-author-btn';
+            msgBtn.dataset.testid = 'topic-message-author-btn';
+            msgBtn.addEventListener('click', () => withBusy(msgBtn, () => openDirectMessageWithPeer(item.peerUid, item.authorName)));
+            actionRow.append(msgBtn);
+        }
+        if (item.canDelete) {
+            actionRow.append(twoStepDelete(async () => {
                 try {
-                    await api(`/api/members-chat/${encodeURIComponent(m.id)}`, { method: 'DELETE', body: JSON.stringify({ confirmDelete: true }) });
-                    messages = messages.filter(x => x.id !== m.id);
-                    renderLog(false);
+                    await api(`/api/members-hub/topics-feed/${encodeURIComponent(item.id)}`, {
+                        method: 'DELETE',
+                        body: JSON.stringify({ confirmDelete: true })
+                    });
+                    if (expandedTopicId === item.id) expandedTopicId = '';
+                    await loadMessages(false);
+                    setMsg(els.chatMsg, 'Published topic deleted.');
                 } catch (e) { setMsg(els.chatMsg, e.message, true); }
             }));
         }
+        if (actionRow.childNodes.length) bodyDiv.append(actionRow);
+
+        if (Array.isArray(item.replies) && item.replies.length) {
+            const repList = document.createElement('ul');
+            repList.className = 'members-topic-replies';
+            item.replies.forEach(r => {
+                const rli = document.createElement('li');
+                rli.className = 'members-topic-reply-item';
+                const rMeta = document.createElement('div');
+                rMeta.className = 'members-chat-meta';
+                rMeta.textContent = `${r.mine ? 'You' : r.authorName} · ${formatDate(r.createdAt)}`;
+                const rTxt = document.createElement('div');
+                renderMessageText(rTxt, r.text, term);
+                rli.append(rMeta, rTxt);
+                repList.append(rli);
+            });
+            bodyDiv.append(repList);
+        }
+
+        toggleBtn.addEventListener('click', () => {
+            expandedTopicId = expandedTopicId === item.id ? '' : item.id;
+            renderLog(false);
+        });
+
+        li.append(toggleBtn, bodyDiv);
         return li;
     }
 
     const searchTerm = () => (els.search ? els.search.value.trim().toLowerCase() : '');
-    function renderLog(scrollToEnd) {
+    function renderLog() {
         const term = searchTerm();
+        const byCat = selectedCategory === 'all'
+            ? publishedTopics
+            : publishedTopics.filter(t => (t.categories || []).some(c => c.toLowerCase() === selectedCategory));
         const shown = term
-            ? messages.filter(m => m.text.toLowerCase().includes(term) || String(m.authorName).toLowerCase().includes(term))
-            : messages;
-        const nearEnd = els.log.scrollHeight - els.log.scrollTop - els.log.clientHeight < 60;
-        els.log.replaceChildren(...shown.map(m => messageItem(m, term)));
+            ? byCat.filter(t => (
+                String(t.shortTitle || '').toLowerCase().includes(term) ||
+                String(t.sortedBrief || '').toLowerCase().includes(term) ||
+                String(t.authorName || '').toLowerCase().includes(term) ||
+                (t.categories || []).some(c => c.toLowerCase().includes(term))
+            ))
+            : byCat;
+        els.log.replaceChildren(...shown.map(item => topicRowItem(item, term)));
         if (!shown.length) {
             const empty = document.createElement('li');
             empty.className = 'members-chat-empty';
-            empty.textContent = term ? 'No messages match your search.' : 'No messages yet. Start the conversation!';
+            empty.textContent = term
+                ? 'No published topics match your search.'
+                : 'No user topics published yet. Open Updates & AI Brief to confirm and publish the first topic!';
             els.log.append(empty);
         }
-        if (els.searchCount) els.searchCount.textContent = term ? `${shown.length} of ${messages.length}` : '';
-        if (!term && (scrollToEnd || nearEnd)) els.log.scrollTop = els.log.scrollHeight;
+        if (els.searchCount) els.searchCount.textContent = term ? `${shown.length} of ${byCat.length}` : '';
+        updateTopicComposerPlaceholder();
     }
 
-    async function loadMessages(scrollToEnd) {
+    async function loadMessages() {
         try {
-            const data = await api(`/api/members-chat?topic=${encodeURIComponent(currentTopic)}`);
-            canModerate = Boolean(data.canModerate);
-            messages = Array.isArray(data.messages) ? data.messages : [];
-            renderLog(scrollToEnd);
+            const data = await api('/api/members-hub/topics-feed');
+            publishedTopics = Array.isArray(data.topics) ? data.topics : [];
+            availableCategories = Array.isArray(data.availableCategories) ? data.availableCategories : [];
+            matchNotifications = Array.isArray(data.matchNotifications) ? data.matchNotifications : [];
+            renderMatchInbox();
+            renderTopics();
+            renderLog();
         } catch (e) { setMsg(els.chatMsg, e.message, true); }
     }
 
-    // ---- Notes & AI Brief + Project Matching ----
+    // ---- Single Updates & AI Brief Box + Confirm Submission + Project Matching ----
     function renderBriefBox(container, text, emptyFallback) {
         if (!container) return;
         const body = String(text || '').trim();
@@ -469,70 +616,42 @@
         container.replaceChildren(pre);
     }
 
-    function renderSuperAdminBriefs(briefsList, fallbackBrief) {
-        if (!els.saBriefDisplay) return;
-        const items = Array.isArray(briefsList) && briefsList.length
-            ? briefsList
-            : (fallbackBrief && fallbackBrief.sortedBrief ? [fallbackBrief] : []);
-        if (!items.length) {
-            const p = document.createElement('p');
-            p.className = 'members-brief-empty';
-            p.textContent = 'No SuperAdmin updates posted yet.';
-            els.saBriefDisplay.replaceChildren(p);
+    function renderPersonalBriefState(p) {
+        renderTopicPills(els.personalTopicPills, p && p.categories);
+        if (!els.personalBriefDisplay) return;
+        const body = String((p && p.sortedBrief) || '').trim();
+        if (!body) {
+            renderBriefBox(els.personalBriefDisplay, '', 'Write your update above, then click "Submit to Topics Chat" and confirm.');
             return;
         }
-        const listEl = document.createElement('div');
-        listEl.className = 'members-sa-collapse-list';
-        items.forEach(b => {
+        if (p && p.published) {
             const card = document.createElement('div');
             card.className = 'members-sa-collapse-item';
-            const head = document.createElement('div');
-            head.className = 'members-sa-collapse-head';
-
             const toggleBtn = document.createElement('button');
             toggleBtn.type = 'button';
             toggleBtn.className = 'members-sa-toggle-btn';
             toggleBtn.setAttribute('aria-expanded', 'false');
-            toggleBtn.dataset.agentId = 'superadmin-brief-toggle-btn';
-            toggleBtn.dataset.testid = 'superadmin-brief-toggle-btn';
+            toggleBtn.dataset.agentId = 'personal-submitted-toggle-btn';
+            toggleBtn.dataset.testid = 'personal-submitted-toggle-btn';
 
             const icon = document.createElement('i');
             icon.className = 'fa-solid fa-chevron-right';
             icon.setAttribute('aria-hidden', 'true');
             const titleSpan = document.createElement('span');
             titleSpan.className = 'members-sa-short-title';
-            titleSpan.textContent = b.shortTitle || 'SuperAdmin Update';
+            titleSpan.textContent = p.shortTitle || 'Submitted Update (Public in Topics Chat)';
             const hintSpan = document.createElement('span');
             hintSpan.className = 'members-sa-expand-hint';
             hintSpan.textContent = 'Expand';
             toggleBtn.append(icon, titleSpan, hintSpan);
-            head.append(toggleBtn);
 
             const bodyDiv = document.createElement('div');
             bodyDiv.className = 'members-sa-collapse-body';
             bodyDiv.hidden = true;
-            const metaDiv = document.createElement('div');
-            metaDiv.className = 'members-sa-item-meta';
-            metaDiv.textContent = b.updatedAt
-                ? `Updated ${formatDate(b.updatedAt)} · ${b.modelUsed || 'AI sorted'}`
-                : (b.modelUsed || 'AI sorted');
             const textDiv = document.createElement('div');
             textDiv.className = 'members-brief-text';
-            renderMessageText(textDiv, b.sortedBrief);
-            bodyDiv.append(metaDiv, textDiv);
-
-            if (isSuperAdminUserFlag && b.id) {
-                bodyDiv.append(twoStepDelete(async () => {
-                    try {
-                        await api(`/api/members-hub/superadmin-brief/${encodeURIComponent(b.id)}`, {
-                            method: 'DELETE',
-                            body: JSON.stringify({ confirmDelete: true })
-                        });
-                        await loadNotesAndBriefs();
-                        setMsg(els.chatMsg, 'SuperAdmin brief deleted.');
-                    } catch (e) { setMsg(els.chatMsg, e.message, true); }
-                }));
-            }
+            renderMessageText(textDiv, body);
+            bodyDiv.append(textDiv);
 
             toggleBtn.addEventListener('click', () => {
                 const nextOpen = bodyDiv.hidden;
@@ -542,14 +661,21 @@
                 icon.className = nextOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
             });
 
-            card.append(head, bodyDiv);
-            listEl.append(card);
-        });
-        els.saBriefDisplay.replaceChildren(listEl);
+            card.append(toggleBtn, bodyDiv);
+            els.personalBriefDisplay.replaceChildren(card);
+            return;
+        }
+        renderBriefBox(els.personalBriefDisplay, body, '');
+    }
+
+    function resetPublishConfirmButtons() {
+        show(els.personalPublishBtn, true);
+        show(els.personalConfirmPublishBtn, false);
+        show(els.personalCancelPublishBtn, false);
     }
 
     async function openDirectMessageWithPeer(peerUid, displayName) {
-        switchHubTab('calendar');
+        switchHubTab('messages');
         await loadCalendarAndDirectory();
         if (els.dmTarget) {
             const targetVal = `peer:${peerUid}`;
@@ -638,78 +764,72 @@
         show(els.personalSimilar, true);
     }
 
-    if (els.saCardToggle) {
-        els.saCardToggle.addEventListener('click', () => setSuperAdminCardOpen(Boolean(els.saCardBody && els.saCardBody.hidden)));
-    }
-    if (els.saEditorToggle) {
-        els.saEditorToggle.addEventListener('click', () => setSuperAdminEditorOpen(Boolean(els.saRawEditor && els.saRawEditor.hidden)));
-    }
-
     async function loadNotesAndBriefs() {
         try {
             const data = await api('/api/members-hub/notes');
-            const sa = data.superadminBrief || {};
-            const briefsList = Array.isArray(data.superadminBriefs) ? data.superadminBriefs : [];
-            latestSaBriefCount = briefsList.length || (sa.sortedBrief ? 1 : 0);
-            renderSuperAdminBriefs(briefsList, sa);
-            if (els.saCardPreview) {
-                const topTitle = (briefsList[0] && briefsList[0].shortTitle) || sa.shortTitle || '';
-                els.saCardPreview.textContent = topTitle || 'No updates yet · click to expand';
-            }
-            if (!els.saCardBody || els.saCardBody.hidden) setSuperAdminCardOpen(false);
-            else if (els.saBriefMeta) els.saBriefMeta.textContent = 'Collapse';
-
             const p = data.personalBox || {};
             if (els.personalInput && typeof p.rawNotes === 'string') els.personalInput.value = p.rawNotes;
-            renderBriefBox(els.personalBriefDisplay, p.sortedBrief, 'Save updates or click "Sort Updates into AI Brief" to organise and match similar projects.');
+            renderPersonalBriefState(p);
             if (els.personalBriefMeta) {
-                els.personalBriefMeta.textContent = p.updatedAt
-                    ? `Saved ${formatDate(p.updatedAt)} · ${p.modelUsed || 'private'}`
-                    : 'Your updates & project matching';
+                els.personalBriefMeta.textContent = p.published
+                    ? `Published ${formatDate(p.updatedAt)} · public in Topics Chat`
+                    : (p.updatedAt ? `Draft saved ${formatDate(p.updatedAt)} · ${p.modelUsed || 'private'}` : 'One brief per member · AI categorized');
             }
+            resetPublishConfirmButtons();
             renderSimilarProjects(data.similarProjects || []);
+            if (Array.isArray(data.matchNotifications)) {
+                matchNotifications = data.matchNotifications;
+                renderMatchInbox();
+            }
         } catch (e) {
             setMsg(els.chatMsg, e.message, true);
         }
     }
 
-    if (els.saSortBtn) {
-        els.saSortBtn.addEventListener('click', () => withBusy(els.saSortBtn, async () => {
-            const rawNotes = (els.saRawInput ? els.saRawInput.value : '').trim();
-            const title = (els.saTitleInput ? els.saTitleInput.value : '').trim();
-            if (!rawNotes) { setMsg(els.chatMsg, 'Enter notes or updates to sort first.', true); return; }
-            setMsg(els.chatMsg, 'Sorting notes into AI Brief...');
-            try {
-                const payload = title ? { title, rawNotes, sortWithAi: true } : { rawNotes, sortWithAi: true };
-                const res = await api('/api/members-hub/superadmin-brief', { method: 'POST', body: JSON.stringify(payload) });
-                if (els.saTitleInput) els.saTitleInput.value = '';
-                if (els.saRawInput) els.saRawInput.value = '';
-                setSuperAdminEditorOpen(false);
-                setSuperAdminCardOpen(false);
-                await loadNotesAndBriefs();
-                setMsg(els.chatMsg, res.hadSecrets ? 'AI Brief updated (sensitive tokens were automatically scrubbed).' : 'SuperAdmin AI Brief added (collapsed for members).');
-            } catch (e) { setMsg(els.chatMsg, e.message, true); }
-        }));
-    }
-
-    async function savePersonal(sortWithAi) {
+    async function confirmPublishPersonal() {
         const rawNotes = (els.personalInput ? els.personalInput.value : '').trim();
-        if (!rawNotes) { setMsg(els.chatMsg, 'Write your project updates or notes first.', true); return; }
-        setMsg(els.chatMsg, sortWithAi ? 'Reading updates and finding similar projects with AI...' : 'Saving your updates...');
+        if (!rawNotes) { setMsg(els.chatMsg, 'Write your project update first.', true); resetPublishConfirmButtons(); return; }
+        setMsg(els.chatMsg, 'Categorizing topics with AI, publishing to Topics Chat, and messaging similar members...');
         try {
             dismissedMatchUids.clear();
-            const res = await api('/api/members-hub/personal-notes', { method: 'POST', body: JSON.stringify({ rawNotes, sortWithAi }) });
-            renderBriefBox(els.personalBriefDisplay, res.personalBox.sortedBrief, 'Updates saved without AI sorting yet.');
-            if (els.personalBriefMeta) els.personalBriefMeta.textContent = `Saved just now · ${res.personalBox.modelUsed || 'private'}`;
+            const res = await api('/api/members-hub/topics-feed', { method: 'POST', body: JSON.stringify({ rawNotes, confirmSubmit: true }) });
+            renderPersonalBriefState(res.personalBox);
+            if (els.personalBriefMeta) els.personalBriefMeta.textContent = `Published just now · collapsed in Topics Chat`;
             renderSimilarProjects(res.similarProjects || []);
-            const matchNote = Array.isArray(res.similarProjects) && res.similarProjects.length
-                ? ` Found ${res.similarProjects.length} similar project${res.similarProjects.length === 1 ? '' : 's'} below!`
-                : '';
-            setMsg(els.chatMsg, (res.hadSecrets ? 'Saved (sensitive secrets were automatically scrubbed).' : (sortWithAi ? 'Updates sorted into AI Brief!' : 'Updates saved.')) + matchNote);
-        } catch (e) { setMsg(els.chatMsg, e.message, true); }
+            if (Array.isArray(res.matchNotifications)) {
+                matchNotifications = res.matchNotifications;
+                renderMatchInbox();
+            }
+            resetPublishConfirmButtons();
+            await loadMessages();
+            const count = Array.isArray(res.notifiedPeers) ? res.notifiedPeers.length : 0;
+            const catList = (res.personalBox.categories || []).join(', ');
+            setMsg(
+                els.chatMsg,
+                `Confirmed & published to Topics Chat (${catList}).${count ? ` Informed ${count} member${count === 1 ? '' : 's'} with similar projects by message!` : ''}`
+            );
+        } catch (e) {
+            resetPublishConfirmButtons();
+            setMsg(els.chatMsg, e.message, true);
+        }
     }
-    if (els.personalSaveBtn) els.personalSaveBtn.addEventListener('click', () => withBusy(els.personalSaveBtn, () => savePersonal(false)));
-    if (els.personalSortBtn) els.personalSortBtn.addEventListener('click', () => withBusy(els.personalSortBtn, () => savePersonal(true)));
+
+    if (els.personalPublishBtn && els.personalConfirmPublishBtn && els.personalCancelPublishBtn) {
+        els.personalPublishBtn.addEventListener('click', () => {
+            const rawNotes = (els.personalInput ? els.personalInput.value : '').trim();
+            if (!rawNotes) { setMsg(els.chatMsg, 'Write your project update first.', true); return; }
+            show(els.personalPublishBtn, false);
+            show(els.personalConfirmPublishBtn, true);
+            show(els.personalCancelPublishBtn, true);
+            els.personalConfirmPublishBtn.focus();
+            setMsg(els.chatMsg, 'Click "Confirm Submission" to collapse and publish your update publicly in Topics Chat.');
+        });
+        els.personalCancelPublishBtn.addEventListener('click', () => {
+            resetPublishConfirmButtons();
+            setMsg(els.chatMsg, '');
+        });
+        els.personalConfirmPublishBtn.addEventListener('click', () => withBusy(els.personalConfirmPublishBtn, confirmPublishPersonal));
+    }
     if (els.personalClearBtn && els.personalConfirmClearBtn) {
         els.personalClearBtn.addEventListener('click', () => {
             show(els.personalClearBtn, false);
@@ -720,8 +840,9 @@
             try {
                 await api('/api/members-hub/personal-notes', { method: 'DELETE', body: JSON.stringify({ confirmDelete: true }) });
                 if (els.personalInput) els.personalInput.value = '';
-                renderBriefBox(els.personalBriefDisplay, '', 'Updates & AI Brief cleared.');
+                renderPersonalBriefState({ sortedBrief: '', categories: [], published: false });
                 renderSimilarProjects([]);
+                resetPublishConfirmButtons();
                 show(els.personalConfirmClearBtn, false);
                 show(els.personalClearBtn, true);
                 setMsg(els.chatMsg, 'Updates & AI Brief deleted.');
@@ -764,6 +885,99 @@
         if (els.aptDate && !els.aptDate.value) els.aptDate.value = selectedCalDay;
     }
 
+    function getActiveThreadPeerUids() {
+        const me = currentUser();
+        const myUid = me ? me.uid : '';
+        const target = parseTargetValue();
+        if (!target) return [];
+        if (target.threadId) {
+            const th = memberThreads.find(t => t.id === target.threadId);
+            return th ? (th.participantUids || []).filter(u => u && u !== myUid) : [];
+        }
+        if (target.appointmentId) {
+            const apt = appointments.find(a => a.id === target.appointmentId);
+            if (!apt) return [];
+            const uids = [apt.organizerUid, ...(apt.inviteeUids || []), apt.inviteeUid].filter(Boolean);
+            return [...new Set(uids)].filter(u => u !== myUid);
+        }
+        if (target.peerUid) return [target.peerUid];
+        return [];
+    }
+
+    function renderActiveThreadParticipants() {
+        const me = currentUser();
+        const myUid = me ? me.uid : '';
+        const peerUids = getActiveThreadPeerUids();
+        if (els.msgParticipants) {
+            if (!peerUids.length) {
+                els.msgParticipants.replaceChildren();
+                show(els.msgParticipants, false);
+            } else {
+                const pills = ['You', ...peerUids.map(uid => {
+                    const found = directoryMembers.find(m => m.uid === uid);
+                    if (found) return found.displayName;
+                    for (const th of memberThreads) {
+                        const p = (th.participants || []).find(x => x.uid === uid);
+                        if (p) return p.displayName;
+                    }
+                    return 'Member';
+                })].map(label => {
+                    const span = document.createElement('span');
+                    span.className = 'members-topic-tag';
+                    span.textContent = label;
+                    return span;
+                });
+                els.msgParticipants.replaceChildren(...pills);
+                show(els.msgParticipants, true);
+            }
+        }
+        if (els.msgAddMemberSelect) {
+            const excluded = new Set([myUid, ...peerUids]);
+            const addable = directoryMembers.filter(m => !excluded.has(m.uid));
+            const opts = [];
+            const def = document.createElement('option');
+            def.value = '';
+            def.textContent = addable.length ? 'Add another user to thread...' : 'All members are in this thread';
+            opts.push(def);
+            addable.forEach(p => {
+                const o = document.createElement('option');
+                o.value = p.uid;
+                o.textContent = `${p.displayName} (${p.roleLabel})`;
+                opts.push(o);
+            });
+            els.msgAddMemberSelect.replaceChildren(...opts);
+        }
+    }
+
+    function renderMeetingInviteeCheckboxes() {
+        if (!els.aptExtraInvitees) return;
+        const me = currentUser();
+        const peers = directoryMembers.filter(m => !me || m.uid !== me.uid);
+        if (!peers.length) {
+            els.aptExtraInvitees.replaceChildren();
+            return;
+        }
+        const label = document.createElement('span');
+        label.className = 'members-field-label';
+        label.textContent = 'Add other users to meeting:';
+        const chips = peers.map(p => {
+            const wrap = document.createElement('label');
+            wrap.className = 'members-invitee-chip';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.value = p.uid;
+            cb.checked = selectedMeetingInvitees.has(p.uid);
+            cb.dataset.agentId = `meeting-invitee-checkbox-${p.uid}`;
+            cb.addEventListener('change', () => {
+                if (cb.checked) selectedMeetingInvitees.add(p.uid);
+                else selectedMeetingInvitees.delete(p.uid);
+            });
+            wrap.append(cb, document.createTextNode(p.displayName));
+            return wrap;
+        });
+        els.aptExtraInvitees.replaceChildren(label, ...chips);
+    }
+
     function populateMemberSelects() {
         const me = currentUser();
         const peers = directoryMembers.filter(m => !me || m.uid !== me.uid);
@@ -772,7 +986,7 @@
             const opts = [];
             const def = document.createElement('option');
             def.value = '';
-            def.textContent = peers.length ? 'Select user to meet with...' : 'No other active members yet';
+            def.textContent = peers.length ? 'Select member (or tick below)...' : 'No other active members yet';
             opts.push(def);
             peers.forEach(p => {
                 const o = document.createElement('option');
@@ -783,13 +997,20 @@
             els.aptInvitee.replaceChildren(...opts);
             if (prev) els.aptInvitee.value = prev;
         }
+        renderMeetingInviteeCheckboxes();
         if (els.dmTarget) {
             const prev = els.dmTarget.value;
             const opts = [];
+            memberThreads.forEach(th => {
+                const o = document.createElement('option');
+                o.value = `thread:${th.id}`;
+                o.textContent = `Group Thread: ${th.title}`;
+                opts.push(o);
+            });
             appointments.forEach(a => {
                 const o = document.createElement('option');
                 o.value = `apt:${a.id}`;
-                o.textContent = `Appointment: ${a.title} (${a.organizerName} ↔ ${a.inviteeName})`;
+                o.textContent = `Meeting: ${a.title} (${a.organizerName} ↔ ${a.inviteeName})`;
                 opts.push(o);
             });
             peers.forEach(p => {
@@ -801,12 +1022,13 @@
             if (!opts.length) {
                 const o = document.createElement('option');
                 o.value = '';
-                o.textContent = 'Select a member or appointment';
+                o.textContent = 'Select a thread, meeting, or member';
                 opts.push(o);
             }
             els.dmTarget.replaceChildren(...opts);
             if (prev && [...opts].some(o => o.value === prev)) els.dmTarget.value = prev;
         }
+        renderActiveThreadParticipants();
     }
 
     function renderAppointmentsList() {
@@ -848,9 +1070,11 @@
             msgBtn.type = 'button';
             msgBtn.className = 'members-chat-del-btn';
             msgBtn.textContent = 'Open Messages';
-            msgBtn.addEventListener('click', () => {
+            msgBtn.addEventListener('click', async () => {
+                switchHubTab('messages');
+                await loadCalendarAndDirectory();
                 if (els.dmTarget) els.dmTarget.value = `apt:${a.id}`;
-                loadDirectMessages();
+                await loadDirectMessages();
                 if (els.dmInput) els.dmInput.focus();
             });
             actions.append(msgBtn);
@@ -894,6 +1118,7 @@
 
     function parseTargetValue() {
         const val = els.dmTarget ? els.dmTarget.value : '';
+        if (val.startsWith('thread:')) return { threadId: val.slice(7) };
         if (val.startsWith('apt:')) return { appointmentId: val.slice(4) };
         if (val.startsWith('peer:')) return { peerUid: val.slice(5) };
         return null;
@@ -933,9 +1158,14 @@
     }
 
     async function loadDirectMessages() {
+        renderActiveThreadParticipants();
         const target = parseTargetValue();
         if (!target) { directMessages = []; renderDirectMessages(); return; }
-        const qs = target.appointmentId ? `appointmentId=${encodeURIComponent(target.appointmentId)}` : `peerUid=${encodeURIComponent(target.peerUid)}`;
+        const qs = target.threadId
+            ? `threadId=${encodeURIComponent(target.threadId)}`
+            : (target.appointmentId
+                ? `appointmentId=${encodeURIComponent(target.appointmentId)}`
+                : `peerUid=${encodeURIComponent(target.peerUid)}`);
         try {
             const data = await api(`/api/members-hub/messages?${qs}`);
             directMessages = Array.isArray(data.messages) ? data.messages : [];
@@ -945,12 +1175,14 @@
 
     async function loadCalendarAndDirectory() {
         try {
-            const [dirRes, aptRes] = await Promise.all([
+            const [dirRes, aptRes, thRes] = await Promise.all([
                 api('/api/members-hub/directory'),
-                api('/api/members-hub/appointments')
+                api('/api/members-hub/appointments'),
+                api('/api/members-hub/threads')
             ]);
             directoryMembers = Array.isArray(dirRes.members) ? dirRes.members : [];
             appointments = Array.isArray(aptRes.appointments) ? aptRes.appointments : [];
+            memberThreads = Array.isArray(thRes.threads) ? thRes.threads : [];
             populateMemberSelects();
             renderCalendarGrid();
             renderAppointmentsList();
@@ -958,16 +1190,62 @@
         } catch (e) { setMsg(els.chatMsg, e.message, true); }
     }
 
+    if (els.calBackBtn) els.calBackBtn.addEventListener('click', () => switchHubTab('messages'));
     if (els.calPrevBtn) els.calPrevBtn.addEventListener('click', () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); renderCalendarGrid(); });
     if (els.calNextBtn) els.calNextBtn.addEventListener('click', () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); renderCalendarGrid(); });
     if (els.dmTarget) els.dmTarget.addEventListener('change', loadDirectMessages);
+
+    if (els.msgSetupMeetingBtn) {
+        els.msgSetupMeetingBtn.addEventListener('click', async () => {
+            const peerUids = getActiveThreadPeerUids();
+            selectedMeetingInvitees.clear();
+            peerUids.forEach(uid => selectedMeetingInvitees.add(uid));
+            switchHubTab('calendar');
+            await loadCalendarAndDirectory();
+            if (els.aptInvitee && peerUids[0]) els.aptInvitee.value = peerUids[0];
+            renderMeetingInviteeCheckboxes();
+            if (els.aptTitle) els.aptTitle.focus();
+            setMsg(els.chatMsg, peerUids.length ? 'Thread members pre-selected. You can tick more members below to include them in this meeting.' : 'Choose members below to schedule a calendar meeting.');
+        });
+    }
+
+    if (els.msgAddMemberBtn) {
+        els.msgAddMemberBtn.addEventListener('click', () => withBusy(els.msgAddMemberBtn, async () => {
+            const newUid = els.msgAddMemberSelect ? els.msgAddMemberSelect.value : '';
+            if (!newUid) { setMsg(els.chatMsg, 'Choose a user to add to this message thread.', true); return; }
+            const target = parseTargetValue();
+            try {
+                let nextTargetVal = '';
+                if (target && target.threadId) {
+                    const res = await api(`/api/members-hub/threads/${encodeURIComponent(target.threadId)}/participants`, {
+                        method: 'POST',
+                        body: JSON.stringify({ participantUids: [newUid] })
+                    });
+                    nextTargetVal = `thread:${res.thread.id}`;
+                } else {
+                    const existingPeers = getActiveThreadPeerUids();
+                    const res = await api('/api/members-hub/threads', {
+                        method: 'POST',
+                        body: JSON.stringify({ participantUids: [...existingPeers, newUid] })
+                    });
+                    nextTargetVal = `thread:${res.thread.id}`;
+                }
+                await loadCalendarAndDirectory();
+                if (els.dmTarget && nextTargetVal) els.dmTarget.value = nextTargetVal;
+                await loadDirectMessages();
+                setMsg(els.chatMsg, 'User added to this message thread.');
+            } catch (err) { setMsg(els.chatMsg, err.message, true); }
+        }));
+    }
 
     if (els.aptForm) {
         els.aptForm.addEventListener('submit', (e) => {
             e.preventDefault();
             withBusy(els.aptCreateBtn, async () => {
                 setMsg(els.chatMsg, '');
-                const inviteeUid = els.aptInvitee ? els.aptInvitee.value : '';
+                const primaryUid = els.aptInvitee ? els.aptInvitee.value : '';
+                const inviteeUids = [...new Set([...(primaryUid ? [primaryUid] : []), ...selectedMeetingInvitees])];
+                if (!inviteeUids.length) { setMsg(els.chatMsg, 'Select at least one member for the meeting.', true); return; }
                 const title = (els.aptTitle ? els.aptTitle.value : '').trim();
                 const d = els.aptDate ? els.aptDate.value : selectedCalDay;
                 const t = els.aptTime ? els.aptTime.value : '10:00';
@@ -977,14 +1255,15 @@
                 try {
                     const res = await api('/api/members-hub/appointments', {
                         method: 'POST',
-                        body: JSON.stringify({ inviteeUid, title, startAt: startIso, durationMinutes, meetingUrl })
+                        body: JSON.stringify({ inviteeUids, title, startAt: startIso, durationMinutes, meetingUrl })
                     });
                     if (els.aptTitle) els.aptTitle.value = '';
                     if (els.aptUrl) els.aptUrl.value = '';
+                    selectedMeetingInvitees.clear();
                     await loadCalendarAndDirectory();
                     if (els.dmTarget && res.appointment) els.dmTarget.value = `apt:${res.appointment.id}`;
                     await loadDirectMessages();
-                    setMsg(els.chatMsg, 'Appointment booked!');
+                    setMsg(els.chatMsg, 'Calendar meeting booked!');
                 } catch (err) { setMsg(els.chatMsg, err.message, true); }
             });
         });
@@ -1017,95 +1296,6 @@
         });
     }
 
-    // ---- SuperAdmin RBAC & Role Powers ----
-    function renderRbacUsers() {
-        if (!els.rbacList || !els.rbacAuditList) return;
-        const term = (els.rbacSearch ? els.rbacSearch.value : '').trim().toLowerCase();
-        const users = (rbacData.users || []).filter(u => !term || u.displayName.toLowerCase().includes(term) || u.email.toLowerCase().includes(term));
-
-        els.rbacList.replaceChildren(...users.map(u => {
-            const li = document.createElement('li');
-            li.className = 'members-rbac-item';
-            const info = document.createElement('div');
-            info.className = 'members-rbac-info';
-            const nameEl = document.createElement('strong');
-            nameEl.textContent = u.displayName;
-            const mailEl = document.createElement('span');
-            mailEl.className = 'members-rbac-email';
-            mailEl.textContent = `${u.email} · ${u.isFoundingSuperAdmin ? 'Founding SuperAdmin' : u.classification}`;
-            info.append(nameEl, mailEl);
-
-            const controls = document.createElement('div');
-            controls.className = 'members-hub-btn-row';
-            const sel = document.createElement('select');
-            sel.className = 'members-rbac-select';
-            sel.disabled = u.isFoundingSuperAdmin;
-            sel.setAttribute('aria-label', `Role for ${u.displayName}`);
-            [['supporter', 'Supporter'], ['admin', 'Admin'], ['superadmin', 'SuperAdmin']].forEach(([val, label]) => {
-                const o = document.createElement('option');
-                o.value = val;
-                o.textContent = label;
-                sel.append(o);
-            });
-            sel.value = u.role;
-
-            const applyBtn = document.createElement('button');
-            applyBtn.type = 'button';
-            applyBtn.className = 'members-chat-del-btn';
-            applyBtn.textContent = 'Update Role';
-            applyBtn.disabled = u.isFoundingSuperAdmin;
-            const cancelBtn = document.createElement('button');
-            cancelBtn.type = 'button';
-            cancelBtn.className = 'members-chat-del-btn';
-            cancelBtn.textContent = 'Cancel';
-            cancelBtn.hidden = true;
-            const confirmBtn = document.createElement('button');
-            confirmBtn.type = 'button';
-            confirmBtn.className = 'members-chat-del-btn is-danger';
-            confirmBtn.textContent = 'Confirm Role';
-            confirmBtn.hidden = true;
-
-            applyBtn.addEventListener('click', () => { applyBtn.hidden = true; cancelBtn.hidden = false; confirmBtn.hidden = false; cancelBtn.focus(); });
-            cancelBtn.addEventListener('click', () => { applyBtn.hidden = false; cancelBtn.hidden = true; confirmBtn.hidden = true; });
-            confirmBtn.addEventListener('click', () => withBusy(confirmBtn, async () => {
-                try {
-                    const res = await api('/api/rbac/role', {
-                        method: 'POST',
-                        body: JSON.stringify({ targetUid: u.uid, role: sel.value, confirmRoleChange: true })
-                    });
-                    setMsg(els.chatMsg, `Updated ${res.user.displayName} to ${res.user.classification}.`);
-                    await loadRbacUsers();
-                } catch (e) { setMsg(els.chatMsg, e.message, true); }
-            }));
-            controls.append(sel, applyBtn, cancelBtn, confirmBtn);
-            li.append(info, controls);
-            return li;
-        }));
-
-        const audits = rbacData.auditLogs || [];
-        if (!audits.length) {
-            const li = document.createElement('li');
-            li.className = 'members-chat-empty';
-            li.textContent = 'No role changes recorded yet.';
-            els.rbacAuditList.replaceChildren(li);
-        } else {
-            els.rbacAuditList.replaceChildren(...audits.map(a => {
-                const li = document.createElement('li');
-                li.className = 'members-rbac-audit-item';
-                li.textContent = `${a.targetEmail || a.targetUid}: ${a.previousRole} -> ${a.newRole} by ${a.actorEmail} (${formatDate(a.createdAt)})`;
-                return li;
-            }));
-        }
-    }
-
-    async function loadRbacUsers() {
-        try {
-            rbacData = await api('/api/rbac/users');
-            renderRbacUsers();
-        } catch (e) { setMsg(els.chatMsg, e.message, true); }
-    }
-    if (els.rbacSearch) els.rbacSearch.addEventListener('input', renderRbacUsers);
-
     // ---- Dialog Open / Close & Topic Search ----
     if (els.search) {
         els.search.addEventListener('input', () => renderLog(false));
@@ -1114,29 +1304,41 @@
 
     els.chat.addEventListener('click', () => {
         setMsg(els.chatMsg, '');
+        expandedTopicId = '';
         renderTopics();
-        switchHubTab('topics');
+        switchHubTab('notes');
         els.dialog.showModal();
-        loadMessages(true);
+        loadMessages();
         clearInterval(pollTimer);
         pollTimer = setInterval(() => {
             if (!els.dialog.open || document.hidden) return;
-            if (activeHubTab === 'topics') loadMessages(false);
-            if (activeHubTab === 'calendar') loadDirectMessages();
+            if (activeHubTab === 'topics') loadMessages();
+            if (activeHubTab === 'messages') loadDirectMessages();
         }, 10000);
     });
-    els.dialog.addEventListener('close', () => { clearInterval(pollTimer); pollTimer = null; setSuperAdminCardOpen(false); });
+    els.dialog.addEventListener('close', () => { clearInterval(pollTimer); pollTimer = null; expandedTopicId = ''; });
 
     els.form.addEventListener('submit', (e) => {
         e.preventDefault();
         const text = els.input.value.trim();
         if (!text) return;
+        if (!expandedTopicId) {
+            if (els.personalInput) els.personalInput.value = text;
+            els.input.value = '';
+            switchHubTab('notes');
+            setMsg(els.chatMsg, 'Draft loaded in Updates & AI Brief. Click "Submit to Topics Chat" and confirm to publish it as a collapsed topic row.');
+            if (els.personalPublishBtn) els.personalPublishBtn.focus();
+            return;
+        }
         withBusy(els.send, async () => {
             try {
-                await api('/api/members-chat', { method: 'POST', body: JSON.stringify({ topic: currentTopic, text }) });
+                await api(`/api/members-hub/topics-feed/${encodeURIComponent(expandedTopicId)}/replies`, {
+                    method: 'POST',
+                    body: JSON.stringify({ text })
+                });
                 els.input.value = '';
                 setMsg(els.chatMsg, '');
-                await loadMessages(true);
+                await loadMessages();
             } catch (err) { setMsg(els.chatMsg, err.message, true); }
         });
     });
