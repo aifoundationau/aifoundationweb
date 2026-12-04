@@ -165,11 +165,15 @@ test('membership config is public and the Members Hub UI has access code, notes,
     }
     const clientJs = fs.readFileSync(path.join(root, 'public', 'membership.js'), 'utf8');
     assert.match(clientJs, /topic-row-toggle-btn/);
-    assert.match(clientJs, /personal-submitted-toggle-btn/);
+    assert.match(clientJs, /els\.personalInput\.value\s*=\s*''/);
     assert.match(clientJs, /match-inbox-open-btn/);
     assert.match(clientJs, /confirmSubmit:\s*true/);
     assert.match(clientJs, /match-message-yes-btn/);
     assert.match(clientJs, /Do you wish to message/);
+    const styleCss = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8');
+    assert.match(styleCss, /\.members-topic-row\s*\{\s*flex:\s*0\s+0\s+auto;/, 'topic rows never squish in flex column');
+    assert.match(styleCss, /\.members-topic-row-body\s*\{[^}]*overflow-y:\s*auto;/, 'expanded topic body shows vertical scrollbar when text overflows');
+    assert.match(styleCss, /\.members-chat-log\s*\{[^}]*overflow-y:\s*auto;/, 'topics list scrolls vertically');
 });
 
 test('extracting metadata needs an admin sign-in', async () => {

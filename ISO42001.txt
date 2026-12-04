@@ -114,5 +114,17 @@ R5 Cross-user data exposure ............ Mitigated: per-uid storage, server-writ
             - Controls affected: A.4, A.5, A.6, A.7, A.8, A.9, A.10 (redacted inputs, opaque C1..C8 peer IDs,
               schema-validated JSON outputs, 2-step Submit to Topics Chat confirmation before public publishing).
 2026-12-04  Members Hub Calendar/Messages tab split & multi-user threads/meetings evaluated:
-            - NOT AFFECTED (deterministic tab ordering, group thread management, and multi-user calendar booking;
-              no AI involvement).
+            - NOT AFFECTED (deterministic tab ordering, group thread management, multi-user calendar booking, and
+              topic scrollbar CSS layout; no AI involvement).
+2026-12-04  Removal of submitted Updates & AI Brief from personal box evaluated:
+            - Controls affected: A.7 (data lifecycle: removes aifoundation_member_notes/{uid} upon confirmed
+              publication to aifoundation_member_chat while findSimilarMemberProjects aggregates peer
+              user_topic_update briefs/categories cleanly across published rows).
+            - Verification: tests/members-hub.test.js and tests/server-routes.test.js updated.
+2026-12-04  member-topic-interest-matcher AI Agent Skill implemented:
+            - Authored .agents/skills/member-topic-interest-matcher/SKILL.md with 3-pillar integer scoring
+              (45% Published Project Overlap + 35% Topic Chat Reply Engagement + 20% Complementary Collaboration)
+              and universal model adapter (gemini-3.5-flash-lite, claude-haiku-4-5, gpt-6-luna + fallback).
+            - Controls verified: A.4, A.5, A.6, A.7, A.8, A.9, A.10 (redactSecrets before prompts/persistence,
+              opaque C1..C8 peer labels, flat additionalProperties:false Zod schemas, 2-step user confirmation).
+            - Verification: tests/members-hub.test.js 3-signal reply matching and multi-model adapter tests.

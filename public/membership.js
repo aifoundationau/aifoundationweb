@@ -552,8 +552,15 @@
         }
 
         toggleBtn.addEventListener('click', () => {
-            expandedTopicId = expandedTopicId === item.id ? '' : item.id;
+            const nextId = expandedTopicId === item.id ? '' : item.id;
+            expandedTopicId = nextId;
             renderLog(false);
+            if (nextId && typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => {
+                    const el = els.log && els.log.querySelector(`[data-id="${nextId}"]`);
+                    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                });
+            }
         });
 
         li.append(toggleBtn, bodyDiv);
@@ -620,52 +627,11 @@
         renderTopicPills(els.personalTopicPills, p && p.categories);
         if (!els.personalBriefDisplay) return;
         const body = String((p && p.sortedBrief) || '').trim();
-        if (!body) {
-            renderBriefBox(els.personalBriefDisplay, '', 'Write your update above, then click "Submit to Topics Chat" and confirm.');
-            return;
-        }
-        if (p && p.published) {
-            const card = document.createElement('div');
-            card.className = 'members-sa-collapse-item';
-            const toggleBtn = document.createElement('button');
-            toggleBtn.type = 'button';
-            toggleBtn.className = 'members-sa-toggle-btn';
-            toggleBtn.setAttribute('aria-expanded', 'false');
-            toggleBtn.dataset.agentId = 'personal-submitted-toggle-btn';
-            toggleBtn.dataset.testid = 'personal-submitted-toggle-btn';
-
-            const icon = document.createElement('i');
-            icon.className = 'fa-solid fa-chevron-right';
-            icon.setAttribute('aria-hidden', 'true');
-            const titleSpan = document.createElement('span');
-            titleSpan.className = 'members-sa-short-title';
-            titleSpan.textContent = p.shortTitle || 'Submitted Update (Public in Topics Chat)';
-            const hintSpan = document.createElement('span');
-            hintSpan.className = 'members-sa-expand-hint';
-            hintSpan.textContent = 'Expand';
-            toggleBtn.append(icon, titleSpan, hintSpan);
-
-            const bodyDiv = document.createElement('div');
-            bodyDiv.className = 'members-sa-collapse-body';
-            bodyDiv.hidden = true;
-            const textDiv = document.createElement('div');
-            textDiv.className = 'members-brief-text';
-            renderMessageText(textDiv, body);
-            bodyDiv.append(textDiv);
-
-            toggleBtn.addEventListener('click', () => {
-                const nextOpen = bodyDiv.hidden;
-                bodyDiv.hidden = !nextOpen;
-                toggleBtn.setAttribute('aria-expanded', String(nextOpen));
-                hintSpan.textContent = nextOpen ? 'Collapse' : 'Expand';
-                icon.className = nextOpen ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right';
-            });
-
-            card.append(toggleBtn, bodyDiv);
-            els.personalBriefDisplay.replaceChildren(card);
-            return;
-        }
-        renderBriefBox(els.personalBriefDisplay, body, '');
+        renderBriefBox(
+            els.personalBriefDisplay,
+            body,
+            'Write your update above, then click "Submit to Topics Chat" and confirm.'
+        );
     }
 
     function resetPublishConfirmButtons() {
@@ -793,8 +759,9 @@
         try {
             dismissedMatchUids.clear();
             const res = await api('/api/members-hub/topics-feed', { method: 'POST', body: JSON.stringify({ rawNotes, confirmSubmit: true }) });
+            if (els.personalInput) els.personalInput.value = '';
             renderPersonalBriefState(res.personalBox);
-            if (els.personalBriefMeta) els.personalBriefMeta.textContent = `Published just now · collapsed in Topics Chat`;
+            if (els.personalBriefMeta) els.personalBriefMeta.textContent = 'One brief per member · AI categorized';
             renderSimilarProjects(res.similarProjects || []);
             if (Array.isArray(res.matchNotifications)) {
                 matchNotifications = res.matchNotifications;
@@ -803,10 +770,13 @@
             resetPublishConfirmButtons();
             await loadMessages();
             const count = Array.isArray(res.notifiedPeers) ? res.notifiedPeers.length : 0;
-            const catList = (res.personalBox.categories || []).join(', ');
+            const publishedCats = res.publishedTopic && Array.isArray(res.publishedTopic.categories)
+                ? res.publishedTopic.categories
+                : [];
+            const catList = publishedCats.join(', ');
             setMsg(
                 els.chatMsg,
-                `Confirmed & published to Topics Chat (${catList}).${count ? ` Informed ${count} member${count === 1 ? '' : 's'} with similar projects by message!` : ''}`
+                `Confirmed & published to Topics Chat (${catList}) and removed from your Updates & AI Brief box.${count ? ` Informed ${count} member${count === 1 ? '' : 's'} with similar projects by message!` : ''}`
             );
         } catch (e) {
             resetPublishConfirmButtons();

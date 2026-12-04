@@ -212,8 +212,11 @@ test('Topics feed: confirmed update is categorized into multiple AI topics, made
             }
         }
     };
-    const { svc, advance } = service({ aiClient });
+    const { svc, firebase, advance } = service({ aiClient });
     await withMembers(svc);
+
+    await svc.savePersonalBox(student, { rawNotes: 'Draft before publishing to Topics Chat', sortWithAi: false });
+    assert.equal(firebase.cols.get(NOTES_COLLECTION)?.has(student.uid), true);
 
     await assert.rejects(
         svc.publishUserTopicUpdate(student, { rawNotes: 'Need confirmSubmit' }),
@@ -230,7 +233,11 @@ test('Topics feed: confirmed update is categorized into multiple AI topics, made
     });
     assert.equal(pub.publishedTopic.shortTitle, 'Khmer Solar Crop Drone Capstone');
     assert.deepEqual(pub.publishedTopic.categories, ['Cambodia AI Centre', 'Student Collaboration', 'Agriculture AI', 'Robotics & Energy']);
-    assert.equal(pub.personalBox.published, true);
+    assert.equal(pub.personalBox.rawNotes, '');
+    assert.equal(pub.personalBox.sortedBrief, '');
+    assert.equal(pub.personalBox.published, false);
+    assert.equal(firebase.cols.get(NOTES_COLLECTION)?.has(student.uid) || false, false, 'submitted update is removed from NOTES_COLLECTION');
+    assert.equal((await svc.getNotesAndBriefs(student)).personalBox.rawNotes, '', 'Updates & AI Brief box is empty after submission');
 
     const feed = await svc.listPublishedTopics(peer);
     assert.equal(feed.topics.length, 1);
@@ -417,4 +424,121 @@ test('RBAC: founding SuperAdmins cannot be demoted', async () => {
     const rbac = createRbacService({ firebase, now: () => NOW });
     await assert.rejects(rbac.setUserRole({ actor: superadmin, body: { targetUid: 'founder_uid_1', role: 'supporter', confirmRoleChange: true } }), e => e.statusCode === 403);
     await assert.rejects(rbac.setUserRole({ actor: superadmin, body: { targetUid: 'missing_uid', role: 'admin', confirmRoleChange: true } }), e => e.statusCode === 404);
+});
+
+test('member-topic-interest-matcher: picks up active members who replied to related Topics Chat threads and messages both users', async () => {
+    const interested = { uid: 'interested_004', email: 'i@uni.edu.au', name: 'Ines', isAdmin: false, isSuperAdmin: false };
+    const { svc, firebase, advance } = service();
+    firebase.cols.set('users', new Map([
+        [student.uid, { displayName: 'Sam', email: student.email }],
+        [peer.uid, { displayName: 'Pat', email: peer.email }],
+        [interested.uid, { displayName: 'Ines', email: interested.email }]
+    ]));
+    await withMembers(svc);
+    await svc.redeemAccessCode({ user: interested, body: { accessCode: CODE } });
+
+    const peerTopic = await svc.publishUserTopicUpdate(peer, {
+        rawNotes: 'Cambodia agriculture farmer chatbot in Phnom Penh password=hidden_pw',
+        confirmSubmit: true
+    });
+    advance(4000);
+    await svc.postTopicReply(interested, peerTopic.publishedTopic.id, {
+        text: 'Very interested in joining a crop sensor pilot with this project!'
+    });
+    advance(4000);
+
+    const pub = await svc.publishUserTopicUpdate(student, {
+        rawNotes: 'Building solar crop sensor drone AI in Cambodia for university students',
+        confirmSubmit: true
+    });
+    const matchedUids = pub.notifiedPeers.map(p => p.peerUid);
+    assert.ok(matchedUids.includes(peer.uid), 'peer who published related topic is messaged');
+    assert.ok(matchedUids.includes(interested.uid), 'member who replied with topic interest is picked up and messaged');
+
+    const interestedInbox = (await svc.getNotesAndBriefs(interested)).matchNotifications;
+    assert.equal(interestedInbox.length, 1);
+    assert.match(interestedInbox[0].text, /\[Similar Project Update\].*Sam posted/);
+
+    const studentInbox = pub.matchNotifications;
+    const interestNotice = studentInbox.find(n => n.peerUid === interested.uid);
+    assert.ok(interestNotice, 'submitting member receives interest match notification');
+    assert.match(interestNotice.text, /\[Interested Member Match\].*Ines is interested in related topics/);
+    assert.doesNotMatch(JSON.stringify([...interestedInbox, ...studentInbox]), /@|hidden_pw/);
+});
+
+test('member-topic-interest-matcher: works across Claude Haiku 4.5 and gpt-6-luna low-cost model adapters', async () => {
+    let seenPromptCount = 0;
+    const claudeClient = {
+        messages: {
+            async create(params) {
+                seenPromptCount += 1;
+                const userPrompt = String(params.messages?.[0]?.content || '');
+                if (/CATEGORIZE_UPDATE:/.test(userPrompt)) {
+                    return {
+                        content: [{
+                            type: 'text',
+                            text: '{"shortTitle":"Khmer Clinical Literacy Bot","topics":["Cambodia AI Centre","Healthcare AI"]}'
+                        }]
+                    };
+                }
+                if (/CANDIDATES:/.test(userPrompt)) {
+                    return {
+                        content: [{
+                            type: 'text',
+                            text: '{"matches":[{"id":"C1","projectSummary":"Pat is building a rural healthcare clinic assistant in Cambodia."}]}'
+                        }]
+                    };
+                }
+                return { content: [{ type: 'text', text: 'PROFILE & FOCUS\n- Rural clinic AI assistant' }] };
+            }
+        }
+    };
+    const claudeWrap = service({ env: { ...ENV, MEMBER_MATCHER_MODEL: 'claude-haiku-4-5' }, aiClient: claudeClient });
+    await withMembers(claudeWrap.svc);
+    await claudeWrap.svc.savePersonalBox(peer, { rawNotes: 'Rural healthcare clinic assistant Cambodia', sortWithAi: false });
+    const claudePub = await claudeWrap.svc.publishUserTopicUpdate(student, {
+        rawNotes: 'Cambodia clinical literacy agent for rural healthcare',
+        confirmSubmit: true
+    });
+    assert.equal(claudePub.publishedTopic.modelUsed, 'claude-haiku-4-5');
+    assert.equal(claudePub.similarProjects[0].modelUsed, 'claude-haiku-4-5');
+    assert.ok(seenPromptCount >= 3);
+
+    const lunaClient = {
+        chat: {
+            completions: {
+                async create(params) {
+                    const userPrompt = String(params.messages?.find(m => m.role === 'user')?.content || '');
+                    if (/CATEGORIZE_UPDATE:/.test(userPrompt)) {
+                        return {
+                            choices: [{
+                                message: {
+                                    content: '{"shortTitle":"ASEAN Smart Grid Capstone","topics":["ASEAN Projects","Robotics & Energy"]}'
+                                }
+                            }]
+                        };
+                    }
+                    if (/CANDIDATES:/.test(userPrompt)) {
+                        return {
+                            choices: [{
+                                message: {
+                                    content: '{"matches":[{"id":"C1","projectSummary":"Pat is designing an ASEAN microgrid energy optimization controller."}]}'
+                                }
+                            }]
+                        };
+                    }
+                    return { choices: [{ message: { content: 'PROFILE & FOCUS\n- ASEAN solar microgrid research' } }] };
+                }
+            }
+        }
+    };
+    const lunaWrap = service({ env: { ...ENV, MEMBER_MATCHER_MODEL: 'gpt-6-luna' }, aiClient: lunaClient });
+    await withMembers(lunaWrap.svc);
+    await lunaWrap.svc.savePersonalBox(peer, { rawNotes: 'ASEAN microgrid solar energy controller', sortWithAi: false });
+    const lunaPub = await lunaWrap.svc.publishUserTopicUpdate(student, {
+        rawNotes: 'ASEAN smart microgrid energy capstone robot',
+        confirmSubmit: true
+    });
+    assert.equal(lunaPub.publishedTopic.modelUsed, 'gpt-6-luna');
+    assert.equal(lunaPub.similarProjects[0].modelUsed, 'gpt-6-luna');
 });

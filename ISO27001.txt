@@ -186,4 +186,11 @@ A.8.34 Protection during audit testing ........... NOT AFFECTED (no production a
             - Reordered Members Hub tabs to Updates & AI Brief -> Topics Chat -> Messages, added multi-user group
               message threads (/api/members-hub/threads, participant isolation enforced server-side), and added
               Set up Calendar Meeting button in Messages supporting multi-user inviteeUids.
+            - Fixed CSS flex-shrink clipping on topic rows and added vertical scrollbars to expanded topic bodies,
+              category chips, match inbox, and topic logs (public/style.css, public/membership.js).
+            - On confirmed submission ({ confirmSubmit: true }), deleted aifoundation_member_notes/{uid} and
+              cleared the Updates & AI Brief box so submitted updates live solely in aifoundation_member_chat
+              (membership.js, public/membership.js); legacy published note docs are cleaned on load.
+            - Added .agents/skills/member-topic-interest-matcher/SKILL.md and 3-signal interest detection
+              (published updates + scrubbed Topics Chat replies + collaboration signals) using opaque C1..C8 IDs.
             Controls verified: A.5.14, A.5.15, A.5.34, A.8.3, A.8.7, A.8.10, A.8.11, A.8.25-8.28, A.8.29.

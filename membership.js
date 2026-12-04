@@ -383,6 +383,11 @@ const MATCH_STOPWORDS = new Set([
 const GENERIC_SINGLE_MATCH_WORDS = new Set([
     'research', 'system', 'platform', 'application', 'website', 'software', 'program', 'course'
 ]);
+const COLLABORATION_SIGNAL_STEMS = new Set([
+    'cambodia', 'khmer', 'asean', 'australia', 'australian', 'phnom',
+    'capston', 'thesi', 'joint', 'collaborat', 'intern', 'internship',
+    'pilot', 'fellowship', 'mentor', 'clinic', 'classroom', 'farmer', 'agritech'
+]);
 
 function normalizeKeywordStem(token) {
     let stem = token;
@@ -481,36 +486,75 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         }
     }
 
+    async function invokeModelPrompt({ systemInstruction, input }) {
+        const client = await getAiClient();
+        if (!client) return null;
+        const model = String(env.MEMBER_MATCHER_MODEL || env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
+        let rawText = '';
+        if (client.interactions && typeof client.interactions.create === 'function') {
+            const interaction = await client.interactions.create({
+                model,
+                system_instruction: systemInstruction,
+                input
+            });
+            rawText = typeof interaction?.output_text === 'string' ? interaction.output_text : '';
+        } else if (client.messages && typeof client.messages.create === 'function') {
+            const msgRes = await client.messages.create({
+                model,
+                max_tokens: 700,
+                system: systemInstruction,
+                messages: [{ role: 'user', content: input }]
+            });
+            const blocks = Array.isArray(msgRes?.content) ? msgRes.content : [];
+            rawText = blocks
+                .map(b => (typeof b === 'string' ? b : (b && typeof b.text === 'string' ? b.text : '')))
+                .join('\n');
+        } else if (client.chat && client.chat.completions && typeof client.chat.completions.create === 'function') {
+            const chatRes = await client.chat.completions.create({
+                model,
+                temperature: 0.1,
+                messages: [
+                    { role: 'system', content: systemInstruction },
+                    { role: 'user', content: input }
+                ]
+            });
+            const content = chatRes?.choices?.[0]?.message?.content;
+            rawText = Array.isArray(content)
+                ? content.map(p => (typeof p === 'string' ? p : String(p?.text || ''))).join('\n')
+                : String(content || '');
+        } else if (client.responses && typeof client.responses.create === 'function') {
+            const resp = await client.responses.create({
+                model,
+                instructions: systemInstruction,
+                input
+            });
+            rawText = typeof resp?.output_text === 'string' ? resp.output_text : '';
+        } else {
+            return null;
+        }
+        return { text: String(rawText || ''), model };
+    }
+
     async function sortNotesIntoBrief(rawNotes, scope) {
         const { scrubbedText, hadSecrets } = redactSecrets(rawNotes);
         const sectionsTitle = scope === 'personal_box'
             ? 'PROFILE & FOCUS, ORGANISED NOTES & PRIORITIES, SAVED LINKS & REMINDERS'
             : 'SUMMARY & ANNOUNCEMENTS, KEY UPDATES & PROJECTS, ACTION ITEMS & LINKS';
-        const client = await getAiClient();
-        const model = String(env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
 
-        if (client && client.interactions && typeof client.interactions.create === 'function') {
-            try {
-                const systemInstruction = [
-                    'You are a concise organizer for AI Foundation.',
-                    `Organize the user's raw notes cleanly into plain text using these exact section headings: ${sectionsTitle}.`,
-                    'Use plain text and "- " bullets only. Zero Markdown bold/headers (no ** or ###) and zero HTML tags.',
-                    'Preserve any http:// or https:// URLs exactly as written. Never invent facts not in the notes.'
-                ].join('\n');
-                const interaction = await client.interactions.create({
-                    model,
-                    system_instruction: systemInstruction,
-                    input: scrubbedText
-                });
-                const text = typeof interaction?.output_text === 'string'
-                    ? stripHtmlAndMarkdown(interaction.output_text)
-                    : '';
-                if (text) {
-                    return { sortedBrief: text.slice(0, 6000), scrubbedNotes: scrubbedText, hadSecrets, modelUsed: model };
-                }
-            } catch (e) {
-                console.warn(`[Membership AI] Brief sort (${model}) fell back:`, e.message);
+        try {
+            const systemInstruction = [
+                'You are a concise organizer for AI Foundation.',
+                `Organize the user's raw notes cleanly into plain text using these exact section headings: ${sectionsTitle}.`,
+                'Use plain text and "- " bullets only. Zero Markdown bold/headers (no ** or ###) and zero HTML tags.',
+                'Preserve any http:// or https:// URLs exactly as written. Never invent facts not in the notes.'
+            ].join('\n');
+            const invoked = await invokeModelPrompt({ systemInstruction, input: scrubbedText });
+            const text = invoked && invoked.text ? stripHtmlAndMarkdown(invoked.text) : '';
+            if (text) {
+                return { sortedBrief: text.slice(0, 6000), scrubbedNotes: scrubbedText, hadSecrets, modelUsed: invoked.model };
             }
+        } catch (e) {
+            console.warn('[Membership AI] Brief sort fell back:', e.message);
         }
 
         return {
@@ -778,50 +822,45 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         return { deleted: id };
     }
 
-    // ---- SuperAdmin Random Notes -> AI Brief + Personal Updates & Project Matching ----
+    // ---- SuperAdmin Random Notes -> AI Brief + Personal Updates & 3-Signal Interest Matching ----
     async function categorizeUpdateTopics(scrubbedText, sortedBrief, explicitTitle = '', { useAi = true } = {}) {
         const fallbackTopics = deterministicCategorizeTopics(`${explicitTitle}\n${scrubbedText}`);
         const fallbackTitle = deriveShortTitle(sortedBrief, scrubbedText, explicitTitle);
         if (!useAi) {
             return { shortTitle: fallbackTitle, categories: fallbackTopics, modelUsed: 'deterministic-fallback' };
         }
-        const client = await getAiClient();
-        if (client && client.interactions && typeof client.interactions.create === 'function') {
-            const model = String(env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
-            const systemInstruction = [
-                'You categorize a member\'s project update into 1 to 5 concise topic labels and a short title.',
-                'Return ONLY valid JSON with no markdown fences and no extra keys:',
-                '{"shortTitle":"Concise 4-10 word headline","topics":["Topic 1","Topic 2"]}',
-                'Choose all applicable topics from: Joint Projects, Jobs, ASEAN Projects, Cambodia AI Centre, Student Collaboration, plus specific domain topics (e.g. Agriculture AI, Healthcare AI, Education & AI Literacy, AI Agents & Automation, Robotics & Energy, Data & Governance).',
-                'An update may belong to multiple topics. Plain text only, never invent facts.'
-            ].join('\n');
-            try {
-                const interaction = await client.interactions.create({
-                    model,
-                    system_instruction: systemInstruction,
-                    input: `CATEGORIZE_UPDATE:\n${String(scrubbedText).slice(0, 2000)}`
-                });
-                const rawText = String(interaction?.output_text || '')
-                    .replace(/^```(?:json)?\s*/i, '')
-                    .replace(/```\s*$/i, '')
-                    .trim();
-                if (rawText) {
-                    const parsed = AiCategorizeTopicsSchema.safeParse(JSON.parse(rawText));
-                    if (parsed.success) {
-                        const manualTitle = stripControlChars(explicitTitle).replace(/\s+/g, ' ').trim();
-                        const resolvedTitle = manualTitle
-                            ? manualTitle.slice(0, 90)
-                            : stripControlChars(stripHtmlAndMarkdown(parsed.data.shortTitle || fallbackTitle)).slice(0, 85) || fallbackTitle;
-                        return {
-                            shortTitle: resolvedTitle,
-                            categories: sanitizeTopicTags(parsed.data.topics),
-                            modelUsed: model
-                        };
-                    }
+        const systemInstruction = [
+            'You categorize a member\'s project update into 1 to 5 concise topic labels and a short title.',
+            'Return ONLY valid JSON with no markdown fences and no extra keys:',
+            '{"shortTitle":"Concise 4-10 word headline","topics":["Topic 1","Topic 2"]}',
+            'Choose all applicable topics from: Joint Projects, Jobs, ASEAN Projects, Cambodia AI Centre, Student Collaboration, plus specific domain topics (e.g. Agriculture AI, Healthcare AI, Education & AI Literacy, AI Agents & Automation, Robotics & Energy, Data & Governance).',
+            'An update may belong to multiple topics. Plain text only, never invent facts.'
+        ].join('\n');
+        try {
+            const invoked = await invokeModelPrompt({
+                systemInstruction,
+                input: `CATEGORIZE_UPDATE:\n${String(scrubbedText).slice(0, 2000)}`
+            });
+            const rawText = String(invoked?.text || '')
+                .replace(/^```(?:json)?\s*/i, '')
+                .replace(/```\s*$/i, '')
+                .trim();
+            if (rawText) {
+                const parsed = AiCategorizeTopicsSchema.safeParse(JSON.parse(rawText));
+                if (parsed.success) {
+                    const manualTitle = stripControlChars(explicitTitle).replace(/\s+/g, ' ').trim();
+                    const resolvedTitle = manualTitle
+                        ? manualTitle.slice(0, 90)
+                        : stripControlChars(stripHtmlAndMarkdown(parsed.data.shortTitle || fallbackTitle)).slice(0, 85) || fallbackTitle;
+                    return {
+                        shortTitle: resolvedTitle,
+                        categories: sanitizeTopicTags(parsed.data.topics),
+                        modelUsed: invoked.model
+                    };
                 }
-            } catch (e) {
-                console.warn(`[Membership AI] Topic categorization (${model}) fell back:`, e.message);
             }
+        } catch (e) {
+            console.warn('[Membership AI] Topic categorization fell back:', e.message);
         }
         return { shortTitle: fallbackTitle, categories: fallbackTopics, modelUsed: 'deterministic-fallback' };
     }
@@ -849,45 +888,97 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         }
 
         const peerEntries = new Map();
-        for (const d of noteDocs) {
-            if (d && d.id && d.id !== user.uid && d.fields) {
-                peerEntries.set(d.id, {
-                    uid: d.id,
-                    rawNotes: String(d.fields.rawNotes || ''),
-                    sortedBrief: String(d.fields.sortedBrief || ''),
-                    shortTitle: String(d.fields.shortTitle || ''),
-                    categories: Array.isArray(d.fields.categories) ? d.fields.categories : [],
-                    updatedAt: String(d.fields.updatedAt || '')
+        const ensurePeerEntry = (uid) => {
+            if (!peerEntries.has(uid)) {
+                peerEntries.set(uid, {
+                    uid,
+                    rawNotes: '',
+                    sortedBrief: '',
+                    shortTitle: '',
+                    categories: [],
+                    hasPublishedProject: false,
+                    hasTopicReply: false,
+                    replyText: '',
+                    replyCategories: [],
+                    updatedAt: ''
                 });
             }
-        }
-        for (const c of (Array.isArray(chatDocs) ? chatDocs : [])) {
-            if (!c || !c.fields || c.fields.kind !== USER_TOPIC_KIND) continue;
-            const aUid = String(c.fields.authorUid || '');
-            if (!aUid || aUid === user.uid) continue;
-            const existingPeer = peerEntries.get(aUid);
-            const topicCats = Array.isArray(c.fields.categories) ? c.fields.categories : [];
-            if (!existingPeer) {
-                peerEntries.set(aUid, {
-                    uid: aUid,
-                    rawNotes: String(c.fields.sortedBrief || c.fields.shortTitle || ''),
-                    sortedBrief: String(c.fields.sortedBrief || ''),
-                    shortTitle: String(c.fields.shortTitle || ''),
-                    categories: topicCats,
-                    updatedAt: String(c.fields.updatedAt || c.fields.createdAt || '')
-                });
-            } else {
-                existingPeer.categories = sanitizeTopicTags([...existingPeer.categories, ...topicCats]);
-                if (!existingPeer.shortTitle && c.fields.shortTitle) existingPeer.shortTitle = String(c.fields.shortTitle);
+            return peerEntries.get(uid);
+        };
+
+        for (const d of noteDocs) {
+            if (d && d.id && d.id !== user.uid && d.fields && !d.fields.published) {
+                const entry = ensurePeerEntry(d.id);
+                entry.rawNotes = String(d.fields.rawNotes || '');
+                entry.sortedBrief = String(d.fields.sortedBrief || '');
+                entry.shortTitle = String(d.fields.shortTitle || '');
+                entry.categories = Array.isArray(d.fields.categories) ? d.fields.categories : [];
+                entry.hasPublishedProject = Boolean(entry.rawNotes || entry.sortedBrief);
+                entry.updatedAt = String(d.fields.updatedAt || '');
             }
         }
 
+        const chatList = Array.isArray(chatDocs) ? chatDocs : [];
+        const topicsById = new Map();
+        for (const c of chatList) {
+            if (c && c.id && c.fields && c.fields.kind === USER_TOPIC_KIND) {
+                topicsById.set(c.id, c.fields);
+            }
+        }
+
+        for (const c of chatList) {
+            if (!c || !c.fields || c.fields.kind !== USER_TOPIC_KIND) continue;
+            const aUid = String(c.fields.authorUid || '');
+            if (!aUid || aUid === user.uid) continue;
+            const entry = ensurePeerEntry(aUid);
+            const topicCats = Array.isArray(c.fields.categories) ? c.fields.categories : [];
+            const extraText = String(c.fields.sortedBrief || c.fields.shortTitle || '').trim();
+            entry.categories = sanitizeTopicTags([...entry.categories, ...topicCats]);
+            if (extraText && !entry.rawNotes.includes(extraText)) {
+                entry.rawNotes = (entry.rawNotes ? `${entry.rawNotes}\n${extraText}` : extraText).slice(0, 2400);
+            }
+            if (!entry.sortedBrief && c.fields.sortedBrief) entry.sortedBrief = String(c.fields.sortedBrief);
+            if (!entry.shortTitle && c.fields.shortTitle) entry.shortTitle = String(c.fields.shortTitle);
+            if (extraText) entry.hasPublishedProject = true;
+            const topicTs = String(c.fields.updatedAt || c.fields.createdAt || '');
+            if (topicTs > entry.updatedAt) entry.updatedAt = topicTs;
+        }
+
+        // Pillar 2 signal: active members replying to Topics Chat rows show genuine topic interest
+        for (const c of chatList) {
+            if (!c || !c.fields || c.fields.kind !== USER_TOPIC_REPLY_KIND) continue;
+            const aUid = String(c.fields.authorUid || '');
+            if (!aUid || aUid === user.uid) continue;
+            const cleanReply = redactSecrets(String(c.fields.text || '')).scrubbedText.trim();
+            if (!cleanReply) continue;
+            const entry = ensurePeerEntry(aUid);
+            const parentTopic = topicsById.get(String(c.fields.parentTopicId || '')) || {};
+            const parentCats = Array.isArray(parentTopic.categories) ? parentTopic.categories : [];
+            const replyOwnCats = deterministicCategorizeTopics(cleanReply).filter(cat => cat !== 'General Updates');
+            entry.replyCategories = sanitizeTopicTags([...entry.replyCategories, ...parentCats, ...replyOwnCats]);
+            const parentTitle = String(parentTopic.shortTitle || '').trim();
+            const replyLine = parentTitle
+                ? `Replied on "${parentTitle}": ${cleanReply}`
+                : `Replied: ${cleanReply}`;
+            if (!entry.replyText.includes(replyLine)) {
+                entry.replyText = (entry.replyText ? `${entry.replyText} · ${replyLine}` : replyLine).slice(0, 1400);
+            }
+            entry.hasTopicReply = true;
+            const repTs = String(c.fields.createdAt || '');
+            if (repTs > entry.updatedAt) entry.updatedAt = repTs;
+        }
+
+        const effectiveMyCategories = (Array.isArray(myCategories) && myCategories.length)
+            ? myCategories
+            : deterministicCategorizeTopics(scrubbedNotes);
         const myCatSet = new Set(
-            (Array.isArray(myCategories) ? myCategories : [])
+            effectiveMyCategories
                 .map(x => String(x || '').trim().toLowerCase())
                 .filter(x => x && x !== 'general updates')
         );
         const myKeywords = extractProjectKeywords(scrubbedNotes);
+        const hasDistinctSingle = (arr) => arr.length === 1 && arr[0].length >= 6 && !GENERIC_SINGLE_MATCH_WORDS.has(arr[0]);
+
         const candidates = [];
         for (const d of peerEntries.values()) {
             const uFields = userMap.get(d.uid) || {};
@@ -895,16 +986,52 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             const isElevated = role === 'superadmin' || role === 'super_admin' || role === 'admin' || uFields.isSuperAdmin === true;
             if (!activeUids.has(d.uid) && !isElevated) continue;
 
-            const peerRaw = redactSecrets(String(d.rawNotes || d.sortedBrief || '')).scrubbedText;
-            if (!peerRaw) continue;
+            const peerProjectRaw = d.hasPublishedProject
+                ? redactSecrets(String(d.rawNotes || d.sortedBrief || '')).scrubbedText
+                : '';
+            const peerReplyRaw = d.hasTopicReply ? redactSecrets(String(d.replyText || '')).scrubbedText : '';
+            if (!peerProjectRaw && !peerReplyRaw) continue;
 
-            const peerKeywords = extractProjectKeywords(peerRaw);
-            const shared = [];
+            const projectKeywords = peerProjectRaw ? extractProjectKeywords(peerProjectRaw) : new Map();
+            const replyKeywords = peerReplyRaw ? extractProjectKeywords(peerReplyRaw) : new Map();
+            const projectSharedKeywords = [];
+            const replySharedKeywords = [];
             for (const [stem, label] of myKeywords.entries()) {
-                if (peerKeywords.has(stem)) shared.push(label);
+                if (projectKeywords.has(stem)) projectSharedKeywords.push(label);
+                if (replyKeywords.has(stem)) replySharedKeywords.push(label);
             }
-            const sharedTopics = (Array.isArray(d.categories) ? d.categories : [])
+
+            const projectSharedTopics = (Array.isArray(d.categories) ? d.categories : [])
                 .filter(cat => myCatSet.has(String(cat || '').trim().toLowerCase()));
+            const replySharedTopics = (Array.isArray(d.replyCategories) ? d.replyCategories : [])
+                .filter(cat => myCatSet.has(String(cat || '').trim().toLowerCase()));
+
+            // 3-pillar integer scoring (45% Published Project + 35% Topic Replies + 20% Complementary Collaboration)
+            const P = d.hasPublishedProject
+                ? Math.min(100, projectSharedTopics.length * 45 + projectSharedKeywords.length * 30 + (hasDistinctSingle(projectSharedKeywords) ? 35 : 0))
+                : 0;
+            const R = d.hasTopicReply
+                ? Math.min(100, (replySharedTopics.length ? 60 + (replySharedTopics.length - 1) * 25 : 0) + replySharedKeywords.length * 30 + (hasDistinctSingle(replySharedKeywords) ? 35 : 0))
+                : 0;
+
+            let collabCount = 0;
+            if (P > 0 || R > 0) {
+                for (const stem of myKeywords.keys()) {
+                    if (COLLABORATION_SIGNAL_STEMS.has(stem) && (projectKeywords.has(stem) || replyKeywords.has(stem))) {
+                        collabCount += 1;
+                    }
+                }
+            }
+            const C = (P > 0 || R > 0) ? Math.min(100, collabCount * 50) : 0;
+            const interestScore = Math.round(P * 0.45 + R * 0.35 + C * 0.20);
+            if (P === 0 && R === 0) continue;
+
+            const matchSource = (d.hasPublishedProject && d.hasTopicReply)
+                ? 'project_and_reply'
+                : (d.hasPublishedProject ? 'published_project' : 'topic_reply_interest');
+            const shared = [...new Set([...projectSharedKeywords, ...replySharedKeywords])];
+            const sharedTopics = sanitizeTopicTags([...projectSharedTopics, ...replySharedTopics])
+                .filter(t => t !== 'General Updates');
 
             const rawName = String(uFields.displayName || '').trim();
             const emailPrefix = String(uFields.email || '').split('@')[0];
@@ -913,15 +1040,26 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                 ? 'SuperAdmin'
                 : (role === 'admin' ? 'Admin' : 'Member');
 
+            let cleanPeerExcerpt = '';
+            if (matchSource === 'topic_reply_interest') {
+                cleanPeerExcerpt = cleanExcerptText('', peerReplyRaw, 320);
+            } else if (matchSource === 'project_and_reply' && peerReplyRaw) {
+                cleanPeerExcerpt = `${cleanExcerptText(d.sortedBrief, peerProjectRaw, 220)} | ${cleanExcerptText('', peerReplyRaw, 120)}`.slice(0, 360);
+            } else {
+                cleanPeerExcerpt = cleanExcerptText(d.sortedBrief, peerProjectRaw, 360);
+            }
+
             candidates.push({
                 peerUid: d.uid,
                 displayName,
                 roleLabel,
                 peerUpdatedAt: d.updatedAt,
                 peerShortTitle: d.shortTitle,
+                matchSource,
+                interestScore,
                 shared,
                 sharedTopics,
-                cleanPeerExcerpt: cleanExcerptText(d.sortedBrief, peerRaw, 360)
+                cleanPeerExcerpt
             });
         }
 
@@ -935,84 +1073,75 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         }
 
         if (useAi) {
-            const client = await getAiClient();
-            if (client && client.interactions && typeof client.interactions.create === 'function') {
-                const model = String(env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
-                const topCandidates = [...candidates]
-                    .sort((a, b) => (b.shared.length + b.sharedTopics.length * 2) - (a.shared.length + a.sharedTopics.length * 2))
-                    .slice(0, 8);
-                const idToCandidate = new Map();
-                const candidateLines = topCandidates.map((c, idx) => {
-                    const cid = `C${idx + 1}`;
-                    idToCandidate.set(cid, c);
-                    const catTag = c.sharedTopics.length ? ` [Shared topics: ${c.sharedTopics.join(', ')}]` : '';
-                    return `${cid}:${catTag} ${c.cleanPeerExcerpt}`;
-                });
-                const systemInstruction = [
-                    'You compare a member\'s project updates with other AI Foundation members\' project excerpts.',
-                    'Return ONLY valid JSON with no markdown fences and no extra keys:',
-                    '{"matches":[{"id":"C1","projectSummary":"1-2 concise plain sentences summarizing that member\'s project."}]}',
-                    'Include up to 3 candidates who have genuinely similar or complementary projects or topics.',
-                    'Return {"matches":[]} if none are similar.',
-                    'projectSummary must be plain text (max 240 chars), based strictly on that candidate\'s excerpt, with zero invented facts and zero contact details.'
-                ].join('\n');
-                const input = `USER_UPDATES:\n${String(scrubbedNotes).slice(0, 2000)}\n\nCANDIDATES:\n${candidateLines.join('\n')}`;
+            const topCandidates = [...candidates]
+                .sort((a, b) => b.interestScore - a.interestScore)
+                .slice(0, 8);
+            const idToCandidate = new Map();
+            const candidateLines = topCandidates.map((c, idx) => {
+                const cid = `C${idx + 1}`;
+                idToCandidate.set(cid, c);
+                const sourceTag = c.matchSource === 'topic_reply_interest'
+                    ? ' [Topic Reply Interest]'
+                    : (c.matchSource === 'project_and_reply' ? ' [Project + Topic Reply]' : '');
+                const catTag = c.sharedTopics.length ? ` [Shared topics: ${c.sharedTopics.join(', ')}]` : '';
+                return `${cid}:${sourceTag}${catTag} ${c.cleanPeerExcerpt}`;
+            });
+            const systemInstruction = [
+                'You compare a member\'s project updates with other AI Foundation members\' project excerpts and topic chat replies.',
+                'Return ONLY valid JSON with no markdown fences and no extra keys:',
+                '{"matches":[{"id":"C1","projectSummary":"1-2 concise plain sentences summarizing that member\'s project or topic interest."}]}',
+                'Include up to 3 candidates who have genuinely similar projects, complementary collaborations, or active reply interest in related topics.',
+                'Return {"matches":[]} if none are similar or interested.',
+                'projectSummary must be plain text (max 240 chars), based strictly on that candidate\'s excerpt, with zero invented facts and zero contact details.'
+            ].join('\n');
+            const input = `USER_UPDATES:\n${String(scrubbedNotes).slice(0, 2000)}\n\nCANDIDATES:\n${candidateLines.join('\n')}`;
 
-                try {
-                    const interaction = await client.interactions.create({
-                        model,
-                        system_instruction: systemInstruction,
-                        input
-                    });
-                    const rawText = String(interaction?.output_text || '')
-                        .replace(/^```(?:json)?\s*/i, '')
-                        .replace(/```\s*$/i, '')
-                        .trim();
-                    if (rawText) {
-                        const parsed = AiProjectMatchesSchema.safeParse(JSON.parse(rawText));
-                        if (parsed.success) {
-                            const matches = [];
-                            const cacheEntries = [];
-                            const seenPeers = new Set();
-                            for (const m of parsed.data.matches) {
-                                const c = idToCandidate.get(m.id);
-                                if (!c || seenPeers.has(c.peerUid)) continue;
-                                seenPeers.add(c.peerUid);
-                                const summary = stripHtmlAndMarkdown(m.projectSummary).replace(/\s+/g, ' ').trim().slice(0, 260);
-                                if (!summary) continue;
-                                matches.push({
-                                    peerUid: c.peerUid,
-                                    displayName: c.displayName,
-                                    roleLabel: c.roleLabel,
-                                    projectSummary: summary,
-                                    sharedTopics: c.sharedTopics,
-                                    modelUsed: model
-                                });
-                                cacheEntries.push({
-                                    peerUid: c.peerUid,
-                                    peerUpdatedAt: c.peerUpdatedAt,
-                                    projectSummary: summary,
-                                    modelUsed: model
-                                });
-                            }
-                            return { matches, cacheEntries };
+            try {
+                const invoked = await invokeModelPrompt({ systemInstruction, input });
+                const rawText = String(invoked?.text || '')
+                    .replace(/^```(?:json)?\s*/i, '')
+                    .replace(/```\s*$/i, '')
+                    .trim();
+                if (rawText) {
+                    const parsed = AiProjectMatchesSchema.safeParse(JSON.parse(rawText));
+                    if (parsed.success) {
+                        const matches = [];
+                        const cacheEntries = [];
+                        const seenPeers = new Set();
+                        for (const m of parsed.data.matches) {
+                            const c = idToCandidate.get(m.id);
+                            if (!c || seenPeers.has(c.peerUid)) continue;
+                            seenPeers.add(c.peerUid);
+                            const summary = stripHtmlAndMarkdown(m.projectSummary).replace(/\s+/g, ' ').trim().slice(0, 260);
+                            if (!summary) continue;
+                            matches.push({
+                                peerUid: c.peerUid,
+                                displayName: c.displayName,
+                                roleLabel: c.roleLabel,
+                                matchSource: c.matchSource,
+                                interestScore: c.interestScore,
+                                projectSummary: summary,
+                                sharedTopics: c.sharedTopics,
+                                modelUsed: invoked.model
+                            });
+                            cacheEntries.push({
+                                peerUid: c.peerUid,
+                                peerUpdatedAt: c.peerUpdatedAt,
+                                projectSummary: summary,
+                                modelUsed: invoked.model
+                            });
                         }
+                        return { matches, cacheEntries };
                     }
-                } catch (e) {
-                    console.warn(`[Membership AI] Similar project match (${model}) fell back:`, e.message);
                 }
+            } catch (e) {
+                console.warn('[Membership AI] Similar project match fell back:', e.message);
             }
         }
 
         const deterministicMatches = candidates
-            .filter(c => c.shared.length >= 2 || c.sharedTopics.length >= 2 || (
-                c.sharedTopics.length >= 1 && c.shared.length >= 1
-            ) || (
-                c.shared.length === 1 &&
-                c.shared[0].length >= 6 &&
-                !GENERIC_SINGLE_MATCH_WORDS.has(c.shared[0])
-            ))
-            .sort((a, b) => (b.shared.length + b.sharedTopics.length * 2) - (a.shared.length + a.sharedTopics.length * 2))
+            .filter(c => c.interestScore >= 20)
+            .sort((a, b) => b.interestScore - a.interestScore)
             .slice(0, 3)
             .map(c => {
                 const cached = cachedByPeer.get(c.peerUid);
@@ -1021,13 +1150,18 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                         peerUid: c.peerUid,
                         displayName: c.displayName,
                         roleLabel: c.roleLabel,
+                        matchSource: c.matchSource,
+                        interestScore: c.interestScore,
                         projectSummary: String(cached.projectSummary),
                         sharedTopics: c.sharedTopics,
                         modelUsed: String(cached.modelUsed || 'deterministic-fallback')
                     };
                 }
                 const overlapLabels = [...c.sharedTopics, ...c.shared].slice(0, 4);
-                const focusTag = ` (Shared project focus: ${overlapLabels.join(', ')})`;
+                const focusPrefix = c.matchSource === 'topic_reply_interest'
+                    ? 'Shared topic interest'
+                    : 'Shared project focus';
+                const focusTag = overlapLabels.length ? ` (${focusPrefix}: ${overlapLabels.join(', ')})` : '';
                 const maxExcerpt = Math.max(40, 240 - focusTag.length);
                 const shortEx = c.cleanPeerExcerpt.length > maxExcerpt
                     ? `${c.cleanPeerExcerpt.slice(0, maxExcerpt - 1).trimEnd()}…`
@@ -1036,6 +1170,8 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                     peerUid: c.peerUid,
                     displayName: c.displayName,
                     roleLabel: c.roleLabel,
+                    matchSource: c.matchSource,
+                    interestScore: c.interestScore,
                     projectSummary: `${shortEx}${focusTag}`.slice(0, 260),
                     sharedTopics: c.sharedTopics,
                     modelUsed: 'deterministic-fallback'
@@ -1093,6 +1229,11 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         }
         const briefDoc = briefRes.data || null;
         const noteDoc = noteRes.data || null;
+        let activeNoteDoc = noteDoc;
+        if (noteDoc && noteDoc.published) {
+            await firebase.deleteDocument(NOTES_COLLECTION, user.uid).catch(() => null);
+            activeNoteDoc = null;
+        }
 
         let superadminBriefs = [];
         if (Array.isArray(allBriefDocs)) {
@@ -1106,11 +1247,11 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         }
 
         let similarProjects = [];
-        if (noteDoc && noteDoc.rawNotes) {
-            const sim = await findSimilarMemberProjects(user, String(noteDoc.rawNotes), {
+        if (activeNoteDoc && activeNoteDoc.rawNotes) {
+            const sim = await findSimilarMemberProjects(user, String(activeNoteDoc.rawNotes), {
                 useAi: false,
-                existingCache: noteDoc.similarProjectsCache,
-                myCategories: Array.isArray(noteDoc.categories) ? noteDoc.categories : []
+                existingCache: activeNoteDoc.similarProjectsCache,
+                myCategories: Array.isArray(activeNoteDoc.categories) ? activeNoteDoc.categories : []
             });
             similarProjects = sim.matches;
         }
@@ -1124,14 +1265,14 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             superadminBrief: primaryBrief,
             superadminBriefs,
             personalBox: {
-                rawNotes: noteDoc ? String(noteDoc.rawNotes || '') : '',
-                shortTitle: noteDoc ? String(noteDoc.shortTitle || '') : '',
-                categories: noteDoc && Array.isArray(noteDoc.categories) ? noteDoc.categories : [],
-                sortedBrief: noteDoc ? String(noteDoc.sortedBrief || '') : '',
-                published: Boolean(noteDoc && noteDoc.published),
-                publishedTopicId: noteDoc ? String(noteDoc.publishedTopicId || '') : '',
-                updatedAt: noteDoc ? String(noteDoc.updatedAt || '') : '',
-                modelUsed: noteDoc ? String(noteDoc.modelUsed || '') : ''
+                rawNotes: activeNoteDoc ? String(activeNoteDoc.rawNotes || '') : '',
+                shortTitle: activeNoteDoc ? String(activeNoteDoc.shortTitle || '') : '',
+                categories: activeNoteDoc && Array.isArray(activeNoteDoc.categories) ? activeNoteDoc.categories : [],
+                sortedBrief: activeNoteDoc ? String(activeNoteDoc.sortedBrief || '') : '',
+                published: false,
+                publishedTopicId: '',
+                updatedAt: activeNoteDoc ? String(activeNoteDoc.updatedAt || '') : '',
+                modelUsed: activeNoteDoc ? String(activeNoteDoc.modelUsed || '') : ''
             },
             similarProjects,
             matchNotifications
@@ -1383,21 +1524,7 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
             myCategories: catRes.categories
         });
 
-        const noteDoc = {
-            uid: user.uid,
-            rawNotes: scrubbedText,
-            shortTitle: catRes.shortTitle,
-            categories: catRes.categories,
-            sortedBrief: sorted.sortedBrief,
-            modelUsed: sorted.modelUsed,
-            published: true,
-            publishedTopicId: topicId,
-            similarProjectsCache: sim.cacheEntries,
-            updatedAt: nowIso,
-            tag: 'aifoundation',
-            businessId: '#aifoundation'
-        };
-        await firebase.writeDocument(NOTES_COLLECTION, user.uid, noteDoc, true);
+        await firebase.deleteDocument(NOTES_COLLECTION, user.uid).catch(() => null);
 
         const notifiedPeers = [];
         const myExcerpt = cleanExcerptText(sorted.sortedBrief, scrubbedText, 180);
@@ -1441,7 +1568,9 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                 senderName: match.displayName,
                 relatedTopicId: topicId,
                 sharedTopics: sharedTopicLabels,
-                text: `[Similar Project Match]${topicHint} ${match.displayName} has a similar project: ${match.projectSummary}`,
+                text: match.matchSource === 'topic_reply_interest'
+                    ? `[Interested Member Match]${topicHint} ${match.displayName} is interested in related topics: ${match.projectSummary}`
+                    : `[Similar Project Match]${topicHint} ${match.displayName} has a similar project: ${match.projectSummary}`,
                 links: [],
                 hasUploads: false,
                 createdAt: nowIso,
@@ -1456,6 +1585,7 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
                 notifiedPeers.push({
                     peerUid: match.peerUid,
                     displayName: match.displayName,
+                    matchSource: match.matchSource || 'published_project',
                     sharedTopics: sharedTopicLabels
                 });
             }
@@ -1465,14 +1595,14 @@ function createMembershipService({ firebase, getStripe, env = process.env, now =
         return {
             publishedTopic: mapPublishedTopic({ id: topicId, fields: topicRecord }, new Map(), user),
             personalBox: {
-                rawNotes: noteDoc.rawNotes,
-                shortTitle: noteDoc.shortTitle,
-                categories: noteDoc.categories,
-                sortedBrief: noteDoc.sortedBrief,
-                published: true,
-                publishedTopicId: topicId,
-                updatedAt: noteDoc.updatedAt,
-                modelUsed: noteDoc.modelUsed
+                rawNotes: '',
+                shortTitle: '',
+                categories: [],
+                sortedBrief: '',
+                published: false,
+                publishedTopicId: '',
+                updatedAt: '',
+                modelUsed: ''
             },
             similarProjects: sim.matches,
             notifiedPeers,
