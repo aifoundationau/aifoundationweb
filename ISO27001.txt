@@ -193,4 +193,6 @@ A.8.34 Protection during audit testing ........... NOT AFFECTED (no production a
               (membership.js, public/membership.js); legacy published note docs are cleaned on load.
             - Added .agents/skills/member-topic-interest-matcher/SKILL.md and 3-signal interest detection
               (published updates + scrubbed Topics Chat replies + collaboration signals) using opaque C1..C8 IDs.
+            - Shortened Members Hub menu tabs to Updates, Topics, Messages and removed .members-hub-nav scrollbar
+              with equal-flex mobile tab sizing for Android/iPhone viewports (index.html, projects.html, style.css).
             Controls verified: A.5.14, A.5.15, A.5.34, A.8.3, A.8.7, A.8.10, A.8.11, A.8.25-8.28, A.8.29.

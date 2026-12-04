@@ -128,3 +128,5 @@ R5 Cross-user data exposure ............ Mitigated: per-uid storage, server-writ
             - Controls verified: A.4, A.5, A.6, A.7, A.8, A.9, A.10 (redactSecrets before prompts/persistence,
               opaque C1..C8 peer labels, flat additionalProperties:false Zod schemas, 2-step user confirmation).
             - Verification: tests/members-hub.test.js 3-signal reply matching and multi-model adapter tests.
+2026-12-04  Mobile tab rename (Updates, Topics, Messages) & scrollbar removal evaluated:
+            - NOT AFFECTED (pure responsive layout & navigation label shortening in HTML/CSS; no AI logic changed).

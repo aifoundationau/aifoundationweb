@@ -153,7 +153,10 @@ test('membership config is public and the Members Hub UI has access code, notes,
         const navIdxNotes = html.indexOf('id="membersTabNotesBtn"');
         const navIdxTopics = html.indexOf('id="membersTabTopicsBtn"');
         const navIdxMessages = html.indexOf('id="membersTabMessagesBtn"');
-        assert.ok(navIdxNotes > 0 && navIdxNotes < navIdxTopics && navIdxTopics < navIdxMessages, `${page}: tab order is Updates & AI Brief -> Topics Chat -> Messages`);
+        assert.ok(navIdxNotes > 0 && navIdxNotes < navIdxTopics && navIdxTopics < navIdxMessages, `${page}: tab order is Updates -> Topics -> Messages`);
+        assert.match(html, /id="membersTabNotesBtn"[^>]*>.*?\bUpdates<\/button>/, `${page}: concise Updates tab label`);
+        assert.match(html, /id="membersTabTopicsBtn"[^>]*>.*?\bTopics<\/button>/, `${page}: concise Topics tab label`);
+        assert.match(html, /id="membersTabMessagesBtn"[^>]*>.*?\bMessages<\/button>/, `${page}: concise Messages tab label`);
         assert.match(html, /Updates &amp; AI Brief/, `${page}: single Updates & AI Brief box`);
         assert.match(html, /university students and staff/i, `${page}: access code audience stated`);
         const dialog = html.slice(html.indexOf('<dialog id="membersChatDialog"'), html.indexOf('</dialog>', html.indexOf('<dialog id="membersChatDialog"')));
@@ -171,6 +174,7 @@ test('membership config is public and the Members Hub UI has access code, notes,
     assert.match(clientJs, /match-message-yes-btn/);
     assert.match(clientJs, /Do you wish to message/);
     const styleCss = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8');
+    assert.match(styleCss, /\.members-hub-nav\s*\{[^}]*overflow:\s*hidden;/, 'Members Hub tab bar fits without scrollbar on Android/iPhone');
     assert.match(styleCss, /\.members-topic-row\s*\{\s*flex:\s*0\s+0\s+auto;/, 'topic rows never squish in flex column');
     assert.match(styleCss, /\.members-topic-row-body\s*\{[^}]*overflow-y:\s*auto;/, 'expanded topic body shows vertical scrollbar when text overflows');
     assert.match(styleCss, /\.members-chat-log\s*\{[^}]*overflow-y:\s*auto;/, 'topics list scrolls vertically');
