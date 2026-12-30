@@ -2822,6 +2822,7 @@ const postObserver = new IntersectionObserver((entries) => {
         roleSelect: document.getElementById('rbacRoleSelect'),
         rolePreview: document.getElementById('rbacRolePermissionsPreview'),
         stageBtn: document.getElementById('rbacStageRoleBtn'),
+        editorHint: document.getElementById('rbacEditorHint'),
         confirmBar: document.getElementById('rbacConfirmBar'),
         confirmText: document.getElementById('rbacConfirmText'),
         confirmApplyBtn: document.getElementById('rbacConfirmApplyBtn'),
@@ -2835,6 +2836,7 @@ const postObserver = new IntersectionObserver((entries) => {
     let rbacRoleDefs = { ...DEFAULT_RBAC_ROLE_DEFINITIONS };
     let rbacRoleFilter = 'all';
     let rbacSelectedUid = null;
+    let rbacDraftRole = null;
     let rbacStagedRole = null;
     let rbacBusy = false;
 
@@ -2875,6 +2877,13 @@ const postObserver = new IntersectionObserver((entries) => {
         rbacEls.statusMsg.style.display = message ? 'block' : 'none';
         rbacEls.statusMsg.className = `service-prices-status is-${type}`;
         rbacEls.statusMsg.textContent = message || '';
+    }
+
+    function setRbacEditorHint(message, type = 'info') {
+        if (!rbacEls.editorHint) return;
+        rbacEls.editorHint.style.display = message ? 'block' : 'none';
+        rbacEls.editorHint.className = `service-prices-status is-${type}`;
+        rbacEls.editorHint.textContent = message || '';
     }
 
     function setRbacConciergeOutput(message) {
@@ -2998,15 +3007,14 @@ const postObserver = new IntersectionObserver((entries) => {
             rbacEls.selectedMeta.textContent = parts.join(' • ');
         }
         if (rbacEls.foundingLock) rbacEls.foundingLock.hidden = !user.isFoundingSuperAdmin;
+        const activeRole = rbacStagedRole || rbacDraftRole || user.role;
         if (rbacEls.roleSelect) {
-            if (!rbacStagedRole) rbacEls.roleSelect.value = user.role;
+            rbacEls.roleSelect.value = activeRole;
             rbacEls.roleSelect.disabled = rbacBusy || Boolean(user.isFoundingSuperAdmin);
         }
-        const selectedRole = rbacEls.roleSelect ? rbacEls.roleSelect.value : user.role;
-        renderRbacRolePreview(selectedRole);
+        renderRbacRolePreview(activeRole);
         if (rbacEls.stageBtn) {
-            const canStage = !rbacBusy && !user.isFoundingSuperAdmin && selectedRole !== user.role;
-            rbacEls.stageBtn.disabled = !canStage;
+            rbacEls.stageBtn.disabled = rbacBusy || Boolean(user.isFoundingSuperAdmin);
         }
         if (rbacEls.confirmApplyBtn) rbacEls.confirmApplyBtn.disabled = rbacBusy;
         if (rbacEls.confirmCancelBtn) rbacEls.confirmCancelBtn.disabled = rbacBusy;
@@ -3014,16 +3022,32 @@ const postObserver = new IntersectionObserver((entries) => {
 
     function stageRbacRoleChange(targetRoleOverride = null) {
         const user = rbacUsers.find(u => u.uid === rbacSelectedUid);
-        if (!user || user.isFoundingSuperAdmin) return false;
-        const nextRole = targetRoleOverride || (rbacEls.roleSelect ? rbacEls.roleSelect.value : user.role);
-        if (!['supporter', 'admin', 'superadmin'].includes(nextRole) || nextRole === user.role) return false;
-        if (rbacEls.roleSelect) rbacEls.roleSelect.value = nextRole;
+        if (!user) return false;
+        if (user.isFoundingSuperAdmin) {
+            setRbacEditorHint('Founding SuperAdmin accounts are permanently locked and cannot be changed.', 'error');
+            return false;
+        }
+        const nextRole = targetRoleOverride || rbacDraftRole || (rbacEls.roleSelect ? rbacEls.roleSelect.value : user.role);
+        if (!['supporter', 'admin', 'superadmin'].includes(nextRole)) return false;
+        if (nextRole === user.role) {
+            setRbacEditorHint(`Choose a different role in the "AI Foundation Role" dropdown above first (currently ${rbacRoleLabel(user.role)}).`, 'info');
+            if (rbacEls.roleSelect && typeof rbacEls.roleSelect.focus === 'function') rbacEls.roleSelect.focus();
+            return false;
+        }
+        rbacDraftRole = nextRole;
         rbacStagedRole = nextRole;
+        if (rbacEls.roleSelect) rbacEls.roleSelect.value = nextRole;
+        setRbacEditorHint('');
         renderRbacRolePreview(nextRole);
         if (rbacEls.confirmText) {
             rbacEls.confirmText.textContent = `Confirm AI Foundation role change for ${user.displayName || user.email} (${user.email || user.uid}): ${rbacRoleLabel(user.role)} → ${rbacRoleLabel(nextRole)}. This only affects AI Foundation (#aifoundation) and is permanently logged.`;
         }
-        if (rbacEls.confirmBar) rbacEls.confirmBar.hidden = false;
+        if (rbacEls.confirmBar) {
+            rbacEls.confirmBar.hidden = false;
+            if (typeof rbacEls.confirmBar.removeAttribute === 'function') rbacEls.confirmBar.removeAttribute('hidden');
+            if (typeof rbacEls.confirmBar.scrollIntoView === 'function') rbacEls.confirmBar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+        if (rbacEls.confirmApplyBtn && typeof rbacEls.confirmApplyBtn.focus === 'function') rbacEls.confirmApplyBtn.focus();
         return true;
     }
 
@@ -3063,7 +3087,11 @@ const postObserver = new IntersectionObserver((entries) => {
             }
             if (rbacSelectedUid && !rbacUsers.some(u => u.uid === rbacSelectedUid)) {
                 rbacSelectedUid = null;
+                rbacDraftRole = null;
                 hideRbacConfirmBar();
+            } else if (rbacSelectedUid && !rbacStagedRole) {
+                const selectedUser = rbacUsers.find(u => u.uid === rbacSelectedUid);
+                if (selectedUser) rbacDraftRole = selectedUser.role;
             }
             setRbacStatus('');
         } catch (e) {
@@ -3106,7 +3134,9 @@ const postObserver = new IntersectionObserver((entries) => {
             if (data.auditEntry) {
                 rbacAuditLogs = [data.auditEntry, ...rbacAuditLogs].slice(0, 30);
             }
+            rbacDraftRole = targetRole;
             hideRbacConfirmBar();
+            setRbacEditorHint(`Role updated to ${rbacRoleLabel(targetRole)}.`, 'ok');
             setRbacStatus(`Updated ${user.displayName || user.email} to ${rbacRoleLabel(targetRole)} in AI Foundation. Change recorded in audit log.`, 'ok');
             setRbacConciergeOutput(`Done: ${user.displayName || user.email} is now ${rbacRoleLabel(targetRole)} for AI Foundation (#aifoundation).`);
         } catch (e) {
@@ -3160,6 +3190,9 @@ const postObserver = new IntersectionObserver((entries) => {
                 return { ok: false, action: 'role_lookup_failed', message: msg };
             }
             rbacSelectedUid = match.uid;
+            rbacDraftRole = match.role;
+            hideRbacConfirmBar();
+            setRbacEditorHint('');
             renderRbacUsersList();
             renderRbacEditor();
             if (match.isFoundingSuperAdmin && targetRole !== 'superadmin') {
@@ -3183,7 +3216,9 @@ const postObserver = new IntersectionObserver((entries) => {
         if (found) {
             if (rbacEls.searchInput) rbacEls.searchInput.value = searchTerms;
             rbacSelectedUid = found.uid;
+            rbacDraftRole = found.role;
             hideRbacConfirmBar();
+            setRbacEditorHint('');
             renderRbacUsersList();
             renderRbacEditor();
             const msg = `Selected ${found.displayName || found.email} (${rbacRoleLabel(found.role)}). Choose a new role on the right to preview permissions and review changes.`;
@@ -3217,23 +3252,33 @@ const postObserver = new IntersectionObserver((entries) => {
         rbacEls.usersList.addEventListener('click', (e) => {
             const row = e.target.closest('.rbac-user-row');
             if (!row) return;
+            const user = rbacUsers.find(u => u.uid === row.dataset.uid);
             rbacSelectedUid = row.dataset.uid;
+            rbacDraftRole = user ? user.role : null;
             hideRbacConfirmBar();
+            setRbacEditorHint('');
             setRbacStatus('');
             renderRbacUsersList();
             renderRbacEditor();
-            if (rbacEls.editorPanel) rbacEls.editorPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            if (rbacEls.editorPanel && typeof rbacEls.editorPanel.scrollIntoView === 'function') {
+                rbacEls.editorPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            }
         });
         if (rbacEls.roleSelect) {
             rbacEls.roleSelect.addEventListener('change', () => {
+                rbacDraftRole = rbacEls.roleSelect.value;
                 hideRbacConfirmBar();
+                setRbacEditorHint('');
                 renderRbacEditor();
             });
         }
         if (rbacEls.stageBtn) rbacEls.stageBtn.addEventListener('click', () => stageRbacRoleChange());
         if (rbacEls.confirmCancelBtn) {
             rbacEls.confirmCancelBtn.addEventListener('click', () => {
+                const user = rbacUsers.find(u => u.uid === rbacSelectedUid);
+                rbacDraftRole = user ? user.role : null;
                 hideRbacConfirmBar();
+                setRbacEditorHint('');
                 renderRbacEditor();
             });
         }

@@ -615,3 +615,147 @@ test('Users, Roles & Permissions (RBAC) tab is SuperAdmin-only on every page wit
     assert.match(rules, /'aifoundationRole'/);
     assert.match(rules, /'registeredApps'/);
 });
+
+test('RBAC Review Role Change flow preserves draft role selection, hints when unchanged, stages, and confirms update', async () => {
+    const vm = require('node:vm');
+    const appJs = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+    const startIdx = appJs.indexOf('const DEFAULT_RBAC_ROLE_DEFINITIONS = {');
+    const endIdx = appJs.indexOf('// Firestore & Fallback Content Helpers');
+    assert.ok(startIdx > 0 && endIdx > startIdx, 'RBAC block boundaries found in app.js');
+    const rbacSlice = appJs.slice(startIdx, endIdx);
+
+    const makeEl = (id) => {
+        const listeners = {};
+        return {
+            id,
+            value: '',
+            textContent: '',
+            innerHTML: '',
+            className: '',
+            hidden: false,
+            disabled: false,
+            dataset: {},
+            style: {},
+            focused: false,
+            classList: {
+                _set: new Set(),
+                toggle(cls, on) { if (on) this._set.add(cls); else this._set.delete(cls); },
+                add(cls) { this._set.add(cls); },
+                remove(cls) { this._set.delete(cls); }
+            },
+            addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+            dispatch(type, event = {}) {
+                return Promise.all((listeners[type] || []).map(fn => fn({ target: this, preventDefault() {}, ...event })));
+            },
+            setAttribute() {},
+            removeAttribute(attr) { if (attr === 'hidden') this.hidden = false; },
+            focus() { this.focused = true; },
+            scrollIntoView() {}
+        };
+    };
+
+    const ids = [
+        'refreshRbacUsersBtn', 'rbacCountTotal', 'rbacCountSuperadmin', 'rbacCountAdmin', 'rbacCountSupporter',
+        'rbacConciergeInput', 'rbacConciergeRunBtn', 'rbacConciergeOutput', 'rbacPermissionsMatrix',
+        'rbacUsersSearch', 'rbacUsersList', 'rbacEditorPanel', 'rbacSelectedName', 'rbacSelectedCurrentBadge',
+        'rbacSelectedEmail', 'rbacSelectedUid', 'rbacSelectedMeta', 'rbacFoundingLockNotice',
+        'rbacRoleSelect', 'rbacRolePermissionsPreview', 'rbacStageRoleBtn', 'rbacEditorHint',
+        'rbacConfirmBar', 'rbacConfirmText', 'rbacConfirmApplyBtn', 'rbacConfirmCancelBtn',
+        'rbacStatusMsg', 'rbacAuditList'
+    ];
+    const els = new Map(ids.map(id => [id, makeEl(id)]));
+    els.get('rbacEditorPanel').hidden = true;
+    els.get('rbacConfirmBar').hidden = true;
+
+    const filterBtns = ['all', 'superadmin', 'admin', 'supporter'].map(role => {
+        const btn = makeEl(`rbacFilter_${role}`);
+        btn.dataset.roleFilter = role;
+        return btn;
+    });
+
+    const requests = [];
+    const supporterUser = {
+        uid: 'supporter_1',
+        email: 'sam@example.com',
+        displayName: 'Sam Supporter',
+        role: 'supporter',
+        classification: 'Supporter',
+        isSuperAdmin: false,
+        isFoundingSuperAdmin: false
+    };
+
+    const context = {
+        document: {
+            getElementById: (id) => els.get(id) || null,
+            querySelectorAll: (sel) => sel.includes('rbac-filter-btn') ? filterBtns : []
+        },
+        window: {},
+        escapeHtml: (s) => String(s ?? ''),
+        fetch: async (url, options = {}) => {
+            requests.push({ url, options });
+            if (url === '/api/rbac/users') {
+                return { ok: true, status: 200, json: async () => ({ users: [supporterUser], auditLogs: [] }) };
+            }
+            if (url === '/api/rbac/role' && options.method === 'POST') {
+                const body = JSON.parse(options.body);
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        success: true,
+                        user: { ...supporterUser, role: body.role, classification: 'Admin' },
+                        auditEntry: { id: 'aud_1', actorEmail: 'owner@example.com', targetUid: body.targetUid, targetEmail: supporterUser.email, previousRole: 'supporter', newRole: body.role, createdAt: '2026-12-30T00:00:00.000Z' }
+                    })
+                };
+            }
+            throw new Error(`Unexpected fetch: ${url}`);
+        },
+        setTimeout,
+        console,
+        Date,
+        Math,
+        Array,
+        Object,
+        String,
+        Number,
+        Boolean,
+        JSON,
+        Promise
+    };
+
+    vm.runInNewContext(`${rbacSlice}\nwindow.__loadRbac = loadRbacUsersAndRoles;`, context);
+    await context.window.__loadRbac();
+
+    // 1. Select the supporter row
+    await els.get('rbacUsersList').dispatch('click', {
+        target: { closest: (sel) => sel === '.rbac-user-row' ? { dataset: { uid: 'supporter_1' } } : null }
+    });
+    assert.equal(els.get('rbacEditorPanel').hidden, false);
+    assert.equal(els.get('rbacRoleSelect').value, 'supporter');
+    assert.equal(els.get('rbacStageRoleBtn').disabled, false);
+
+    // 2. Clicking "Review Role Change" before picking a different role shows a helpful hint
+    await els.get('rbacStageRoleBtn').dispatch('click');
+    assert.equal(els.get('rbacConfirmBar').hidden, true);
+    assert.match(els.get('rbacEditorHint').textContent, /Choose a different role/i);
+
+    // 3. Changing dropdown to 'admin' keeps 'admin' selected (regression check)
+    els.get('rbacRoleSelect').value = 'admin';
+    await els.get('rbacRoleSelect').dispatch('change');
+    assert.equal(els.get('rbacRoleSelect').value, 'admin');
+    assert.equal(els.get('rbacStageRoleBtn').disabled, false);
+
+    // 4. Clicking "Review Role Change" opens the confirm bar
+    await els.get('rbacStageRoleBtn').dispatch('click');
+    assert.equal(els.get('rbacConfirmBar').hidden, false);
+    assert.match(els.get('rbacConfirmText').textContent, /Supporter → Administrator/);
+
+    // 5. Clicking "Confirm Role Update" posts confirmRoleChange: true and closes confirm bar
+    await els.get('rbacConfirmApplyBtn').dispatch('click');
+    const post = requests.find(r => r.url === '/api/rbac/role');
+    assert.ok(post, 'POST /api/rbac/role called');
+    assert.deepEqual(JSON.parse(post.options.body), { targetUid: 'supporter_1', role: 'admin', confirmRoleChange: true });
+    assert.ok(post.options.headers['x-idempotency-key']);
+    assert.equal(els.get('rbacConfirmBar').hidden, true);
+    assert.equal(context.window.AiFoundationRbacConcierge.listLoadedUsers()[0].role, 'admin');
+});
