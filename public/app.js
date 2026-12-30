@@ -135,6 +135,8 @@ const postObserver = new IntersectionObserver((entries) => {
     const menuManagePostsBtn = document.getElementById('menuManagePostsBtn');
     const menuDatabaseActivityBtn = document.getElementById('menuDatabaseActivityBtn');
     const menuServicePricesBtn = document.getElementById('menuServicePricesBtn');
+    const menuUsersRolesItem = document.getElementById('menuUsersRolesItem');
+    const menuUsersRolesBtn = document.getElementById('menuUsersRolesBtn');
 
     // Supporter Register Details Modal Elements
     const userDetailsModal = document.getElementById('userDetailsModal');
@@ -202,6 +204,7 @@ const postObserver = new IntersectionObserver((entries) => {
         { id: 'admin-services-pricing', icon: 'fa-solid fa-tags', title: 'Services & Pricing' },
         { id: 'admin-database-activity', icon: 'fa-solid fa-database', title: 'Database Activity' },
         { id: 'admin-buy-tokens', icon: 'fa-solid fa-coins', title: 'Buy Tokens' },
+        { id: 'admin-users-roles', icon: 'fa-solid fa-user-shield', title: 'Users, Roles & Permissions' },
         { id: 'admin-token-accounts', icon: 'fa-solid fa-wallet', title: 'Token Accounts' },
         { id: 'admin-strategy-briefs', icon: 'fa-solid fa-wand-magic-sparkles', title: 'Strategy Briefs' },
         { id: 'admin-regional-edu-studio', icon: 'fa-solid fa-graduation-cap', title: 'Regional Edu Studio' },
@@ -437,6 +440,8 @@ const postObserver = new IntersectionObserver((entries) => {
             if (typeof loadAdminServicePrices === 'function') loadAdminServicePrices();
         } else if (targetId === 'admin-buy-tokens') {
             if (typeof loadBuyTokens === 'function') loadBuyTokens();
+        } else if (targetId === 'admin-users-roles') {
+            if (typeof loadRbacUsersAndRoles === 'function') loadRbacUsersAndRoles();
         } else if (targetId === 'admin-token-accounts') {
             if (typeof loadTokenAccounts === 'function') loadTokenAccounts();
         } else if (targetId === 'admin-strategy-briefs') {
@@ -625,6 +630,7 @@ const postObserver = new IntersectionObserver((entries) => {
                     <option value="admin-services-pricing">Services &amp; Pricing</option>
                     <option value="admin-database-activity">Database Activity</option>
                     <option value="admin-buy-tokens">Buy Tokens</option>
+                    <option value="admin-users-roles">Users, Roles &amp; Permissions</option>
                     <option value="admin-token-accounts">Token Accounts</option>
                     <option value="admin-strategy-briefs">Strategy Briefs</option>
                     <option value="admin-regional-edu-studio">Regional Edu Studio</option>
@@ -1023,6 +1029,9 @@ const postObserver = new IntersectionObserver((entries) => {
     if (menuAdminSettingsBtn) {
         menuAdminSettingsBtn.addEventListener('click', () => openAdminSettings());
     }
+    if (menuUsersRolesBtn) {
+        menuUsersRolesBtn.addEventListener('click', () => openAdminSettings('admin-users-roles'));
+    }
     if (menuUploadPostBtn) {
         menuUploadPostBtn.addEventListener('click', () => openAdminSettings('admin-upload-post'));
     }
@@ -1078,6 +1087,9 @@ const postObserver = new IntersectionObserver((entries) => {
             const sidebarMessagesItem = document.getElementById('sidebarMessagesItem');
             if (sidebarMessagesItem) {
                 sidebarMessagesItem.style.display = isSuper ? '' : 'none';
+            }
+            if (menuUsersRolesItem) {
+                menuUsersRolesItem.style.display = isSuper ? '' : 'none';
             }
             if (isSuper && window.location.hash === '#messages' && typeof handleHash === 'function') {
                 handleHash();
@@ -1149,6 +1161,9 @@ const postObserver = new IntersectionObserver((entries) => {
                     if (sidebarMessagesItem) {
                         sidebarMessagesItem.style.display = isFirebaseSuper ? '' : 'none';
                     }
+                    if (menuUsersRolesItem) {
+                        menuUsersRolesItem.style.display = isFirebaseSuper ? '' : 'none';
+                    }
                     if (isFirebaseSuper && window.location.hash === '#messages' && typeof handleHash === 'function') {
                         handleHash();
                     }
@@ -1172,6 +1187,7 @@ const postObserver = new IntersectionObserver((entries) => {
             if (userDetailsModal) userDetailsModal.style.display = 'none';
             const sidebarMessagesItem = document.getElementById('sidebarMessagesItem');
             if (sidebarMessagesItem) sidebarMessagesItem.style.display = 'none';
+            if (menuUsersRolesItem) menuUsersRolesItem.style.display = 'none';
             const sectionMessages = document.getElementById('section-messages');
             if (sectionMessages && sectionMessages.style.display !== 'none' && typeof activateSection === 'function') {
                 activateSection('section-overview');
@@ -2739,6 +2755,506 @@ const postObserver = new IntersectionObserver((entries) => {
                 renderTokenAccounts();
                 renderTokenGrant();
             }
+        });
+    }
+
+    // ==========================================
+    // Users, Roles & Permissions (SuperAdmin RBAC, independent AI Foundation scope)
+    // Wired to GET /api/rbac/users and POST /api/rbac/role with 2-step confirmation,
+    // deterministic x-idempotency-key, exponential backoff retries, audit log, and Concierge.
+    // ==========================================
+    const DEFAULT_RBAC_ROLE_DEFINITIONS = {
+        supporter: {
+            role: 'supporter',
+            label: 'Supporter',
+            summary: 'Standard registered AI Foundation member/supporter account.',
+            permissions: [
+                'Update personal profile details',
+                'Direct chat with administrative team',
+                'Buy & spend tokens',
+                'Access paid AI advisory consultations & Members Hub (with active membership)'
+            ]
+        },
+        admin: {
+            role: 'admin',
+            label: 'Administrator',
+            summary: 'Content & pricing administrator for AI Foundation only.',
+            permissions: [
+                'All Supporter permissions',
+                'Publish, edit & delete articles and projects',
+                'Upload images to media storage',
+                'Manage Services & Pricing and view Database Activity'
+            ]
+        },
+        superadmin: {
+            role: 'superadmin',
+            label: 'SuperAdmin',
+            summary: 'Full owner governance across RBAC, tokens, communications & advisory studios.',
+            permissions: [
+                'All Administrator & Supporter permissions',
+                'View & manage Users, Roles & Permissions (RBAC) and audit trail',
+                'Manage Token Accounts, grant tokens & verify pending Stripe payments',
+                'Access unified Message Box & all 4 SuperAdmin Advisory Studios'
+            ]
+        }
+    };
+
+    const rbacEls = {
+        refreshBtn: document.getElementById('refreshRbacUsersBtn'),
+        countTotal: document.getElementById('rbacCountTotal'),
+        countSuperadmin: document.getElementById('rbacCountSuperadmin'),
+        countAdmin: document.getElementById('rbacCountAdmin'),
+        countSupporter: document.getElementById('rbacCountSupporter'),
+        conciergeInput: document.getElementById('rbacConciergeInput'),
+        conciergeRunBtn: document.getElementById('rbacConciergeRunBtn'),
+        conciergeOutput: document.getElementById('rbacConciergeOutput'),
+        permissionsMatrix: document.getElementById('rbacPermissionsMatrix'),
+        searchInput: document.getElementById('rbacUsersSearch'),
+        filterButtons: Array.from(document.querySelectorAll('.rbac-filter-btn[data-role-filter]')),
+        usersList: document.getElementById('rbacUsersList'),
+        editorPanel: document.getElementById('rbacEditorPanel'),
+        selectedName: document.getElementById('rbacSelectedName'),
+        selectedBadge: document.getElementById('rbacSelectedCurrentBadge'),
+        selectedEmail: document.getElementById('rbacSelectedEmail'),
+        selectedUid: document.getElementById('rbacSelectedUid'),
+        selectedMeta: document.getElementById('rbacSelectedMeta'),
+        foundingLock: document.getElementById('rbacFoundingLockNotice'),
+        roleSelect: document.getElementById('rbacRoleSelect'),
+        rolePreview: document.getElementById('rbacRolePermissionsPreview'),
+        stageBtn: document.getElementById('rbacStageRoleBtn'),
+        confirmBar: document.getElementById('rbacConfirmBar'),
+        confirmText: document.getElementById('rbacConfirmText'),
+        confirmApplyBtn: document.getElementById('rbacConfirmApplyBtn'),
+        confirmCancelBtn: document.getElementById('rbacConfirmCancelBtn'),
+        statusMsg: document.getElementById('rbacStatusMsg'),
+        auditList: document.getElementById('rbacAuditList')
+    };
+
+    let rbacUsers = [];
+    let rbacAuditLogs = [];
+    let rbacRoleDefs = { ...DEFAULT_RBAC_ROLE_DEFINITIONS };
+    let rbacRoleFilter = 'all';
+    let rbacSelectedUid = null;
+    let rbacStagedRole = null;
+    let rbacBusy = false;
+
+    function rbacRoleLabel(role) {
+        const def = rbacRoleDefs[role] || DEFAULT_RBAC_ROLE_DEFINITIONS[role];
+        return def ? def.label : 'Supporter';
+    }
+
+    function rbacRoleClass(role) {
+        if (role === 'superadmin') return 'is-superadmin';
+        if (role === 'admin') return 'is-admin';
+        return 'is-supporter';
+    }
+
+    function rbacIdempotencyKey(targetUid, role) {
+        const bucket = Math.floor(Date.now() / 15000);
+        return `aif-rbac-${String(targetUid).replace(/[^A-Za-z0-9_-]/g, '')}-${role}-${bucket}`;
+    }
+
+    async function rbacFetchWithBackoff(url, options = {}, attempts = 3) {
+        let lastErr = null;
+        for (let i = 0; i < attempts; i++) {
+            try {
+                const res = await fetch(url, options);
+                if (![502, 503, 504].includes(res.status) || i === attempts - 1) return res;
+            } catch (e) {
+                lastErr = e;
+                if (i === attempts - 1) throw e;
+            }
+            const delayMs = 250 * Math.pow(2, i);
+            await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
+        throw lastErr || new Error('Network request failed.');
+    }
+
+    function setRbacStatus(message, type = 'info') {
+        if (!rbacEls.statusMsg) return;
+        rbacEls.statusMsg.style.display = message ? 'block' : 'none';
+        rbacEls.statusMsg.className = `service-prices-status is-${type}`;
+        rbacEls.statusMsg.textContent = message || '';
+    }
+
+    function setRbacConciergeOutput(message) {
+        if (!rbacEls.conciergeOutput) return;
+        rbacEls.conciergeOutput.hidden = !message;
+        rbacEls.conciergeOutput.textContent = message || '';
+    }
+
+    function formatRbacDate(iso) {
+        if (!iso) return 'Not recorded';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return 'Not recorded';
+        return window.SitePrefs && typeof window.SitePrefs.formatDate === 'function'
+            ? window.SitePrefs.formatDate(d)
+            : d.toLocaleString('en-AU');
+    }
+
+    function renderRbacSummary() {
+        const counts = { total: rbacUsers.length, superadmin: 0, admin: 0, supporter: 0 };
+        for (const u of rbacUsers) {
+            if (u.role === 'superadmin') counts.superadmin += 1;
+            else if (u.role === 'admin') counts.admin += 1;
+            else counts.supporter += 1;
+        }
+        if (rbacEls.countTotal) rbacEls.countTotal.textContent = String(counts.total);
+        if (rbacEls.countSuperadmin) rbacEls.countSuperadmin.textContent = String(counts.superadmin);
+        if (rbacEls.countAdmin) rbacEls.countAdmin.textContent = String(counts.admin);
+        if (rbacEls.countSupporter) rbacEls.countSupporter.textContent = String(counts.supporter);
+    }
+
+    function renderRbacPermissionsMatrix() {
+        if (!rbacEls.permissionsMatrix) return;
+        const order = ['supporter', 'admin', 'superadmin'];
+        rbacEls.permissionsMatrix.innerHTML = order.map(key => {
+            const def = rbacRoleDefs[key] || DEFAULT_RBAC_ROLE_DEFINITIONS[key];
+            const items = (def.permissions || []).map(p => `<li>${escapeHtml(p)}</li>`).join('');
+            return `
+                <article class="rbac-matrix-card ${rbacRoleClass(key)}" data-agent-id="rbac-matrix-${key}" data-testid="rbac-matrix-${key}">
+                    <div class="rbac-matrix-head">
+                        <span class="rbac-role-pill ${rbacRoleClass(key)}">${escapeHtml(def.label)}</span>
+                    </div>
+                    <p class="rbac-matrix-summary">${escapeHtml(def.summary || '')}</p>
+                    <ul class="rbac-permissions-list">${items}</ul>
+                </article>
+            `;
+        }).join('');
+    }
+
+    function updateRbacFilterButtons() {
+        rbacEls.filterButtons.forEach(btn => {
+            const active = btn.dataset.roleFilter === rbacRoleFilter;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    function renderRbacUsersList() {
+        if (!rbacEls.usersList) return;
+        const query = (rbacEls.searchInput ? rbacEls.searchInput.value : '').trim().toLowerCase();
+        const filtered = rbacUsers.filter(u => {
+            if (rbacRoleFilter !== 'all' && u.role !== rbacRoleFilter) return false;
+            if (!query) return true;
+            return `${u.displayName} ${u.email} ${u.uid} ${u.role} ${u.classification}`.toLowerCase().includes(query);
+        });
+        if (!filtered.length) {
+            rbacEls.usersList.innerHTML = `<p class="token-accounts-empty">${rbacUsers.length ? 'No AI Foundation users match your filter or search.' : 'No AI Foundation user accounts loaded yet.'}</p>`;
+            return;
+        }
+        rbacEls.usersList.innerHTML = filtered.map(u => {
+            const selected = u.uid === rbacSelectedUid;
+            const roleLabel = rbacRoleLabel(u.role);
+            const foundingBadge = u.isFoundingSuperAdmin ? '<span class="rbac-role-pill is-founding"><i class="fa-solid fa-lock"></i> Founding</span>' : '';
+            return `
+                <button type="button" class="rbac-user-row${selected ? ' is-selected' : ''}" data-uid="${escapeHtml(u.uid)}" data-agent-id="rbac-user-row-${escapeHtml(u.uid)}" data-testid="rbac-user-row-${escapeHtml(u.uid)}" aria-pressed="${selected ? 'true' : 'false'}">
+                    <span class="token-account-who">
+                        <strong>${escapeHtml(u.displayName || u.email || u.uid)}</strong>
+                        <small>${escapeHtml(u.email || u.uid)}</small>
+                    </span>
+                    <span class="rbac-row-badges">
+                        ${foundingBadge}
+                        <span class="rbac-role-pill ${rbacRoleClass(u.role)}">${escapeHtml(roleLabel)}</span>
+                    </span>
+                </button>
+            `;
+        }).join('');
+    }
+
+    function renderRbacRolePreview(roleKey) {
+        if (!rbacEls.rolePreview) return;
+        const def = rbacRoleDefs[roleKey] || DEFAULT_RBAC_ROLE_DEFINITIONS.supporter;
+        rbacEls.rolePreview.innerHTML = (def.permissions || []).map(p => `<li>${escapeHtml(p)}</li>`).join('');
+    }
+
+    function hideRbacConfirmBar() {
+        rbacStagedRole = null;
+        if (rbacEls.confirmBar) rbacEls.confirmBar.hidden = true;
+    }
+
+    function renderRbacEditor() {
+        if (!rbacEls.editorPanel) return;
+        const user = rbacUsers.find(u => u.uid === rbacSelectedUid);
+        rbacEls.editorPanel.hidden = !user;
+        if (!user) {
+            hideRbacConfirmBar();
+            return;
+        }
+        if (rbacEls.selectedName) rbacEls.selectedName.textContent = user.displayName || user.email || user.uid;
+        if (rbacEls.selectedEmail) rbacEls.selectedEmail.textContent = user.email || 'No email recorded';
+        if (rbacEls.selectedUid) rbacEls.selectedUid.textContent = `UID: ${user.uid}`;
+        if (rbacEls.selectedBadge) {
+            rbacEls.selectedBadge.className = `rbac-role-pill ${rbacRoleClass(user.role)}`;
+            rbacEls.selectedBadge.textContent = rbacRoleLabel(user.role);
+        }
+        if (rbacEls.selectedMeta) {
+            const parts = [];
+            if (user.createdAt) parts.push(`Joined: ${formatRbacDate(user.createdAt)}`);
+            if (user.lastLoginAt) parts.push(`Last login: ${formatRbacDate(user.lastLoginAt)}`);
+            if (user.roleUpdatedBy && user.roleUpdatedAt) {
+                parts.push(`Role updated by ${user.roleUpdatedBy} (${formatRbacDate(user.roleUpdatedAt)})`);
+            }
+            rbacEls.selectedMeta.textContent = parts.join(' • ');
+        }
+        if (rbacEls.foundingLock) rbacEls.foundingLock.hidden = !user.isFoundingSuperAdmin;
+        if (rbacEls.roleSelect) {
+            if (!rbacStagedRole) rbacEls.roleSelect.value = user.role;
+            rbacEls.roleSelect.disabled = rbacBusy || Boolean(user.isFoundingSuperAdmin);
+        }
+        const selectedRole = rbacEls.roleSelect ? rbacEls.roleSelect.value : user.role;
+        renderRbacRolePreview(selectedRole);
+        if (rbacEls.stageBtn) {
+            const canStage = !rbacBusy && !user.isFoundingSuperAdmin && selectedRole !== user.role;
+            rbacEls.stageBtn.disabled = !canStage;
+        }
+        if (rbacEls.confirmApplyBtn) rbacEls.confirmApplyBtn.disabled = rbacBusy;
+        if (rbacEls.confirmCancelBtn) rbacEls.confirmCancelBtn.disabled = rbacBusy;
+    }
+
+    function stageRbacRoleChange(targetRoleOverride = null) {
+        const user = rbacUsers.find(u => u.uid === rbacSelectedUid);
+        if (!user || user.isFoundingSuperAdmin) return false;
+        const nextRole = targetRoleOverride || (rbacEls.roleSelect ? rbacEls.roleSelect.value : user.role);
+        if (!['supporter', 'admin', 'superadmin'].includes(nextRole) || nextRole === user.role) return false;
+        if (rbacEls.roleSelect) rbacEls.roleSelect.value = nextRole;
+        rbacStagedRole = nextRole;
+        renderRbacRolePreview(nextRole);
+        if (rbacEls.confirmText) {
+            rbacEls.confirmText.textContent = `Confirm AI Foundation role change for ${user.displayName || user.email} (${user.email || user.uid}): ${rbacRoleLabel(user.role)} → ${rbacRoleLabel(nextRole)}. This only affects AI Foundation (#aifoundation) and is permanently logged.`;
+        }
+        if (rbacEls.confirmBar) rbacEls.confirmBar.hidden = false;
+        return true;
+    }
+
+    function renderRbacAuditLog() {
+        if (!rbacEls.auditList) return;
+        if (!rbacAuditLogs.length) {
+            rbacEls.auditList.innerHTML = '<p class="token-accounts-empty">No role changes have been recorded yet.</p>';
+            return;
+        }
+        rbacEls.auditList.innerHTML = rbacAuditLogs.map(entry => `
+            <div class="rbac-audit-row">
+                <div class="rbac-audit-main">
+                    <strong>${escapeHtml(entry.targetEmail || entry.targetUid)}</strong>
+                    <span class="rbac-audit-change">
+                        <span class="rbac-role-pill ${rbacRoleClass(entry.previousRole)}">${escapeHtml(rbacRoleLabel(entry.previousRole))}</span>
+                        <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                        <span class="rbac-role-pill ${rbacRoleClass(entry.newRole)}">${escapeHtml(rbacRoleLabel(entry.newRole))}</span>
+                    </span>
+                </div>
+                <small class="rbac-audit-meta">By ${escapeHtml(entry.actorEmail || 'SuperAdmin')} &bull; ${escapeHtml(formatRbacDate(entry.createdAt))}</small>
+            </div>
+        `).join('');
+    }
+
+    async function loadRbacUsersAndRoles() {
+        if (!rbacEls.usersList) return;
+        renderRbacPermissionsMatrix();
+        setRbacStatus('Loading AI Foundation users, roles & audit log...');
+        try {
+            const res = await rbacFetchWithBackoff('/api/rbac/users');
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(String(data.error || `HTTP ${res.status}`).replace(/\.$/, ''));
+            rbacUsers = Array.isArray(data.users) ? data.users : [];
+            rbacAuditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : [];
+            if (data.roleDefinitions && typeof data.roleDefinitions === 'object') {
+                rbacRoleDefs = { ...DEFAULT_RBAC_ROLE_DEFINITIONS, ...data.roleDefinitions };
+            }
+            if (rbacSelectedUid && !rbacUsers.some(u => u.uid === rbacSelectedUid)) {
+                rbacSelectedUid = null;
+                hideRbacConfirmBar();
+            }
+            setRbacStatus('');
+        } catch (e) {
+            setRbacStatus(`Could not load users & roles: ${e.message}.`, 'error');
+        }
+        renderRbacSummary();
+        renderRbacPermissionsMatrix();
+        updateRbacFilterButtons();
+        renderRbacUsersList();
+        renderRbacEditor();
+        renderRbacAuditLog();
+    }
+
+    async function applyStagedRbacRoleChange() {
+        const user = rbacUsers.find(u => u.uid === rbacSelectedUid);
+        if (!user || !rbacStagedRole || rbacBusy) return;
+        const targetRole = rbacStagedRole;
+        rbacBusy = true;
+        renderRbacEditor();
+        setRbacStatus('Saving role update and recording audit log...');
+        try {
+            const res = await rbacFetchWithBackoff('/api/rbac/role', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-idempotency-key': rbacIdempotencyKey(user.uid, targetRole)
+                },
+                body: JSON.stringify({
+                    targetUid: user.uid,
+                    role: targetRole,
+                    confirmRoleChange: true
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(String(data.error || `HTTP ${res.status}`).replace(/\.$/, ''));
+            if (data.user) {
+                const idx = rbacUsers.findIndex(u => u.uid === user.uid);
+                if (idx >= 0) rbacUsers[idx] = { ...rbacUsers[idx], ...data.user };
+            }
+            if (data.auditEntry) {
+                rbacAuditLogs = [data.auditEntry, ...rbacAuditLogs].slice(0, 30);
+            }
+            hideRbacConfirmBar();
+            setRbacStatus(`Updated ${user.displayName || user.email} to ${rbacRoleLabel(targetRole)} in AI Foundation. Change recorded in audit log.`, 'ok');
+            setRbacConciergeOutput(`Done: ${user.displayName || user.email} is now ${rbacRoleLabel(targetRole)} for AI Foundation (#aifoundation).`);
+        } catch (e) {
+            setRbacStatus(`Could not update role: ${e.message}.`, 'error');
+        } finally {
+            rbacBusy = false;
+            renderRbacSummary();
+            renderRbacUsersList();
+            renderRbacEditor();
+            renderRbacAuditLog();
+        }
+    }
+
+    function runRbacConcierge(rawQuery) {
+        const text = String(rawQuery || '').trim();
+        const lower = text.toLowerCase();
+        if (!text) {
+            const msg = 'Try: "Explain permissions", "Show superadmins", "Show admins", "Find <email>", or "Promote <email> to admin".';
+            setRbacConciergeOutput(msg);
+            return { ok: true, action: 'help', message: msg };
+        }
+        if (/explain|permission|difference|what can/.test(lower)) {
+            const msg = 'Supporter: profile details, direct chat, tokens & Members Hub/advisory access. Administrator: adds content publishing, image uploads, Services & Pricing, and Database Activity. SuperAdmin: adds Users/Roles/Permissions (RBAC), Token Accounts, unified Message Box, and all 4 Advisory Studios. All roles are independent to AI Foundation (#aifoundation).';
+            setRbacConciergeOutput(msg);
+            return { ok: true, action: 'explain', message: msg };
+        }
+        if (/how.*change|guide|step/.test(lower)) {
+            const msg = 'Step 1: Search or filter for an AI Foundation user. Step 2: Choose their new role (Supporter, Administrator, or SuperAdmin). Step 3: Click "Review Role Change". Step 4: Click "Confirm Role Update" to save and log it in aifoundation_rbac_audit.';
+            setRbacConciergeOutput(msg);
+            return { ok: true, action: 'guide', message: msg };
+        }
+        const filterMatch = lower.match(/\b(show|list|filter)\s+(all|superadmins?|admins?|administrators?|supporters?)\b/);
+        if (filterMatch) {
+            const raw = filterMatch[2];
+            rbacRoleFilter = raw.startsWith('super') ? 'superadmin' : (raw.startsWith('admin') ? 'admin' : (raw.startsWith('supporter') ? 'supporter' : 'all'));
+            updateRbacFilterButtons();
+            renderRbacUsersList();
+            const count = rbacRoleFilter === 'all' ? rbacUsers.length : rbacUsers.filter(u => u.role === rbacRoleFilter).length;
+            const msg = `Showing ${count} ${rbacRoleFilter === 'all' ? 'total AI Foundation' : rbacRoleLabel(rbacRoleFilter)} account${count === 1 ? '' : 's'}.`;
+            setRbacConciergeOutput(msg);
+            return { ok: true, action: 'filter', filter: rbacRoleFilter, count, message: msg };
+        }
+        const roleCmd = lower.match(/(?:promote|demote|set|make|change)\s+([^\s]+)\s+(?:to|as)\s+(superadmin|super_admin|admin|administrator|supporter)/);
+        if (roleCmd) {
+            const query = roleCmd[1].toLowerCase();
+            const targetRole = roleCmd[2].startsWith('super') ? 'superadmin' : (roleCmd[2].startsWith('admin') ? 'admin' : 'supporter');
+            const match = rbacUsers.find(u => u.email.toLowerCase() === query || u.uid.toLowerCase() === query || u.email.toLowerCase().includes(query) || u.displayName.toLowerCase().includes(query));
+            if (!match) {
+                const msg = `No AI Foundation user matched "${roleCmd[1]}". Try refreshing or searching by exact email/UID.`;
+                setRbacConciergeOutput(msg);
+                return { ok: false, action: 'role_lookup_failed', message: msg };
+            }
+            rbacSelectedUid = match.uid;
+            renderRbacUsersList();
+            renderRbacEditor();
+            if (match.isFoundingSuperAdmin && targetRole !== 'superadmin') {
+                const msg = `${match.displayName || match.email} is an immutable Founding SuperAdmin and cannot be demoted.`;
+                setRbacConciergeOutput(msg);
+                return { ok: false, action: 'founding_protected', message: msg };
+            }
+            if (match.role === targetRole) {
+                const msg = `${match.displayName || match.email} already has the ${rbacRoleLabel(targetRole)} role in AI Foundation.`;
+                setRbacConciergeOutput(msg);
+                return { ok: true, action: 'no_change', message: msg };
+            }
+            stageRbacRoleChange(targetRole);
+            if (rbacEls.confirmBar) rbacEls.confirmBar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            const msg = `Staged change for ${match.displayName || match.email}: ${rbacRoleLabel(match.role)} → ${rbacRoleLabel(targetRole)}. Please review and click "Confirm Role Update" to apply.`;
+            setRbacConciergeOutput(msg);
+            return { ok: true, action: 'staged', uid: match.uid, role: targetRole, message: msg };
+        }
+        const searchTerms = lower.replace(/^(find|search|open|select|locate)\s+/, '').trim();
+        const found = rbacUsers.find(u => u.email.toLowerCase().includes(searchTerms) || u.displayName.toLowerCase().includes(searchTerms) || u.uid.toLowerCase().includes(searchTerms));
+        if (found) {
+            if (rbacEls.searchInput) rbacEls.searchInput.value = searchTerms;
+            rbacSelectedUid = found.uid;
+            hideRbacConfirmBar();
+            renderRbacUsersList();
+            renderRbacEditor();
+            const msg = `Selected ${found.displayName || found.email} (${rbacRoleLabel(found.role)}). Choose a new role on the right to preview permissions and review changes.`;
+            setRbacConciergeOutput(msg);
+            return { ok: true, action: 'selected', uid: found.uid, message: msg };
+        }
+        const msg = `No match for "${text}". Try "Explain permissions", "Show admins", or "Promote <email> to admin".`;
+        setRbacConciergeOutput(msg);
+        return { ok: false, action: 'unknown', message: msg };
+    }
+
+    // Expose deterministic concierge API for MCP/browser agents on any model tier
+    window.AiFoundationRbacConcierge = {
+        appScope: 'aifoundation',
+        getRoleDefinitions: () => ({ ...rbacRoleDefs }),
+        listLoadedUsers: () => rbacUsers.slice(),
+        run: runRbacConcierge
+    };
+
+    if (rbacEls.usersList) {
+        renderRbacPermissionsMatrix();
+        if (rbacEls.refreshBtn) rbacEls.refreshBtn.addEventListener('click', loadRbacUsersAndRoles);
+        if (rbacEls.searchInput) rbacEls.searchInput.addEventListener('input', renderRbacUsersList);
+        rbacEls.filterButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                rbacRoleFilter = btn.dataset.roleFilter || 'all';
+                updateRbacFilterButtons();
+                renderRbacUsersList();
+            });
+        });
+        rbacEls.usersList.addEventListener('click', (e) => {
+            const row = e.target.closest('.rbac-user-row');
+            if (!row) return;
+            rbacSelectedUid = row.dataset.uid;
+            hideRbacConfirmBar();
+            setRbacStatus('');
+            renderRbacUsersList();
+            renderRbacEditor();
+            if (rbacEls.editorPanel) rbacEls.editorPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        });
+        if (rbacEls.roleSelect) {
+            rbacEls.roleSelect.addEventListener('change', () => {
+                hideRbacConfirmBar();
+                renderRbacEditor();
+            });
+        }
+        if (rbacEls.stageBtn) rbacEls.stageBtn.addEventListener('click', () => stageRbacRoleChange());
+        if (rbacEls.confirmCancelBtn) {
+            rbacEls.confirmCancelBtn.addEventListener('click', () => {
+                hideRbacConfirmBar();
+                renderRbacEditor();
+            });
+        }
+        if (rbacEls.confirmApplyBtn) rbacEls.confirmApplyBtn.addEventListener('click', applyStagedRbacRoleChange);
+        if (rbacEls.conciergeRunBtn) {
+            rbacEls.conciergeRunBtn.addEventListener('click', () => runRbacConcierge(rbacEls.conciergeInput ? rbacEls.conciergeInput.value : ''));
+        }
+        if (rbacEls.conciergeInput) {
+            rbacEls.conciergeInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    runRbacConcierge(rbacEls.conciergeInput.value);
+                }
+            });
+        }
+        document.querySelectorAll('.rbac-chip-btn[data-rbac-prompt]').forEach(chip => {
+            chip.addEventListener('click', () => {
+                const prompt = chip.dataset.rbacPrompt || '';
+                if (rbacEls.conciergeInput) rbacEls.conciergeInput.value = prompt;
+                runRbacConcierge(prompt);
+            });
         });
     }
 

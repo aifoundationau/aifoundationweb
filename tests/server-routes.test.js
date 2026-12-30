@@ -568,3 +568,50 @@ test('Contact Us shows Sign In to talk to David, opens chat directly, and connec
     assert.match(serverJs, /isDirectToSuperAdmin/);
     assert.match(firebaseSvc, /Customer Enquiries/);
 });
+
+test('Users, Roles & Permissions (RBAC) tab is SuperAdmin-only on every page with automation bindings and concierge', () => {
+    const requiredIds = [
+        'superadmin-users-roles-tab',
+        'superadmin-users-roles-mobile-tab',
+        'menu-users-roles-btn',
+        'overview-users-roles-card',
+        'rbac-refresh-btn',
+        'rbac-users-search',
+        'rbac-filter-all',
+        'rbac-filter-superadmin',
+        'rbac-filter-admin',
+        'rbac-filter-supporter',
+        'rbac-users-list',
+        'rbac-role-select',
+        'rbac-stage-role-btn',
+        'rbac-confirm-apply-btn',
+        'rbac-confirm-cancel-btn',
+        'rbac-audit-list',
+        'rbac-concierge-input',
+        'rbac-concierge-run-btn'
+    ];
+    for (const page of ['index.html', 'projects.html', 'services.html']) {
+        const html = fs.readFileSync(path.join(root, 'public', page), 'utf8');
+        const superTabs = html.slice(html.indexOf('id="adminSuperTabs"'), html.indexOf('id="adminSupporterSidebar"'));
+        const supporterTabs = html.slice(html.indexOf('id="adminSupporterTabs"'));
+        const supporterMenu = supporterTabs.slice(0, supporterTabs.indexOf('</ul>'));
+        assert.match(superTabs, /data-target="admin-users-roles"/, `${page}: Users, Roles & Permissions in SuperAdmin menu`);
+        assert.doesNotMatch(supporterMenu, /admin-users-roles/, `${page}: Supporters cannot access Users, Roles & Permissions`);
+        assert.match(html, /<option value="admin-users-roles">Users, Roles &amp; Permissions<\/option>/, `${page}: mobile select option`);
+        assert.match(html, /data-jump="admin-users-roles"/, `${page}: overview card jump`);
+        assert.match(html, /<div id="admin-users-roles" class="admin-tab-content"/, `${page}: RBAC tab pane`);
+        for (const id of requiredIds) {
+            assert.match(html, new RegExp(`data-agent-id="${id}"`), `${page}: data-agent-id="${id}"`);
+        }
+    }
+    const appJs = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+    assert.match(appJs, /id:\s*'admin-users-roles'/);
+    assert.match(appJs, /\/api\/rbac\/users/);
+    assert.match(appJs, /\/api\/rbac\/role/);
+    assert.match(appJs, /confirmRoleChange:\s*true/);
+    assert.match(appJs, /'x-idempotency-key':\s*rbacIdempotencyKey/);
+    assert.match(appJs, /window\.AiFoundationRbacConcierge\s*=/);
+    const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+    assert.match(rules, /'aifoundationRole'/);
+    assert.match(rules, /'registeredApps'/);
+});

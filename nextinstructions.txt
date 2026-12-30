@@ -1,7 +1,7 @@
 # Next Instructions - AI Foundation
 
 ## Current Status:
-1. Dev server is running on http://localhost:3002 (Task ID: 68341dba-d99e-472c-9573-e438c9bc7fee/task-1724).
+1. Dev server is running on http://localhost:3002 (Task ID: 61fc18b6-c0ae-4ff0-a89e-65f629d64d13/task-88).
 2. MIT Licence Added:
    - Added `mitlicence.txt` with standard MIT License terms (Copyright 2026 AI Foundation Australia).
    - Updated `package.json` license property to "MIT".
@@ -16,7 +16,10 @@
    - Conversations Box displays smaller text with Name and Email only.
    - Messages inside the feed contain only the message text without repeating the sender's name or email.
    - SuperAdmin replies route directly back to each app's native Firestore database and collection schema via `replyToConversation`.
-   - All 76 unit and integration tests passing (`npm test`).
+6. SuperAdmin-Only 'Users, Roles & Permissions' (RBAC) Tab Implemented:
+   - Added `admin-users-roles` tab, desktop/mobile sidebar entries, dropdown shortcut, overview card, permissions matrix, 2-step role-change confirmation, immutable `aifoundation_rbac_audit` viewer, and deterministic `window.AiFoundationRbacConcierge` across `public/index.html`, `public/projects.html`, `public/services.html`, `public/app.js`, and `public/style.css`.
+   - Hardened app-independent RBAC scoping in `rbac.js` (`isAiFoundationAccount`, `resolveAiFoundationRole`, `ROLE_PERMISSIONS`, `ROLE_DEFINITIONS`), `firebase-service.js` (`hasAiFoundationScope`, `aifoundationRole`, `registeredApps`), and `firestore.rules` (`privilegedFields()` now locks `aifoundationRole` and `registeredApps`).
+   - Updated `data-contracts.md` with full RBAC schemas and DOM automation IDs.
 
 ## Next Step for Developer:
-- Review mitlicence.txt in the project root.
+- Deploy updated `firestore.rules` (`firebase deploy --only firestore:rules --project ai-foundation-firebase`) when ready so `aifoundationRole` and `registeredApps` are locked in production Firestore.

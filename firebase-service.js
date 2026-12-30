@@ -705,6 +705,18 @@ function isFoundingSuperAdminUser(uid, email) {
     return isSuperAdminUser(uid, email);
 }
 
+// App-independent scope check: ignore roles stored exclusively by another web app sharing Firestore
+function hasAiFoundationScope(doc) {
+    if (!doc || typeof doc !== 'object') return false;
+    if (typeof doc.aifoundationRole === 'string' && doc.aifoundationRole.trim()) return true;
+    if (Array.isArray(doc.registeredApps) && doc.registeredApps.includes(TRANSACTION_TAG)) return true;
+    const tag = String(doc.tag || doc.tenantTag || doc.source || doc.businessId || '')
+        .replace(/^#/, '')
+        .trim()
+        .toLowerCase();
+    return tag === '' || tag === TRANSACTION_TAG;
+}
+
 let cachedAdminEmails = null;
 let adminEmailsCachedAt = 0;
 const superAdminRoleCache = new Map();
@@ -767,7 +779,8 @@ async function getAdminEmailsFromFirebase(forceRefresh = false) {
                 const data = await res.json();
                 for (const d of (data.documents || [])) {
                     const f = fromFirestoreFields(d.fields || {});
-                    const role = (f.role || '').toLowerCase();
+                    if (!hasAiFoundationScope(f)) continue;
+                    const role = String(f.aifoundationRole || f.role || '').toLowerCase();
                     if (['admin', 'super_admin', 'superadmin'].includes(role) || f.status === 'admin' || f.status === 'superadmin') {
                         if (f.email && typeof f.email === 'string') {
                             adminSet.add(f.email.toLowerCase().trim());
@@ -800,8 +813,8 @@ async function isUserSuperAdminInFirebase(uid, verifiedEmail) {
     let isSuper = false;
     try {
         const profile = await getUser(normUid);
-        if (profile) {
-            const role = String(profile.role || '').toLowerCase();
+        if (profile && hasAiFoundationScope(profile)) {
+            const role = String(profile.aifoundationRole || profile.role || '').toLowerCase();
             const status = String(profile.status || '').toLowerCase();
             isSuper = role === 'superadmin' || status === 'superadmin' || profile.isSuperAdmin === true;
         }
@@ -849,9 +862,14 @@ async function syncUser(userData) {
     const trustedEmail = userData.emailVerified === true ? email : '';
 
     const isFoundingSuper = isSuperAdminUser(uid, trustedEmail);
-    const existingRole = existing && userData.emailVerified === true ? String(existing.role || '').toLowerCase() : '';
-    const existingStatus = existing && userData.emailVerified === true ? String(existing.status || '').toLowerCase() : '';
-    const isPromotedSuper = Boolean(!isFoundingSuper && existing && userData.emailVerified === true && (
+    const hasScopedExisting = Boolean(existing && hasAiFoundationScope(existing));
+    const existingRole = hasScopedExisting && userData.emailVerified === true
+        ? String(existing.aifoundationRole || existing.role || '').toLowerCase()
+        : '';
+    const existingStatus = hasScopedExisting && userData.emailVerified === true
+        ? String(existing.status || '').toLowerCase()
+        : '';
+    const isPromotedSuper = Boolean(!isFoundingSuper && hasScopedExisting && userData.emailVerified === true && (
         existingRole === 'superadmin' || existingStatus === 'superadmin' || existing.isSuperAdmin === true
     ));
     const isSuperAdmin = isFoundingSuper || isPromotedSuper;
@@ -877,6 +895,10 @@ async function syncUser(userData) {
     const now = new Date().toISOString();
     const resolvedDisplayName = (userData.displayName || '').trim() || (existing && existing.displayName) || '';
     const resolvedPhotoURL = userData.photoURL || (existing && existing.photoURL) || '';
+    const existingApps = existing && Array.isArray(existing.registeredApps)
+        ? existing.registeredApps.map(a => String(a || '').trim().toLowerCase()).filter(Boolean)
+        : [];
+    const registeredApps = Array.from(new Set([...existingApps, TRANSACTION_TAG]));
 
     const payload = {
         uid: uid,
@@ -888,6 +910,8 @@ async function syncUser(userData) {
         businessName: 'AI Foundation',
         source: 'aifoundation',
         authProvider: 'google',
+        aifoundationRole: assignedRole,
+        registeredApps: registeredApps,
         role: assignedRole,
         status: assignedStatus,
         classification: assignedClassification,
@@ -1328,6 +1352,7 @@ module.exports = {
     isEmailAdminInFirebase,
     isUserSuperAdminInFirebase,
     isFoundingSuperAdminUser,
+    hasAiFoundationScope,
     invalidateRoleCache,
     getDatabaseRecentInputs,
     getFirebasePublicConfig,

@@ -93,7 +93,7 @@ service cloud.firestore {
     // classification and verifiedAdmin are read by the site's admin checks (public/app.js), as role and status are.
     // token_balance is the token balance every app shares: only servers change it (service account)
     function privilegedFields() {
-      return ['role', 'status', 'classification', 'isSuperAdmin', 'isAdmin', 'verifiedAdmin', 'tags',
+      return ['role', 'aifoundationRole', 'registeredApps', 'status', 'classification', 'isSuperAdmin', 'isAdmin', 'verifiedAdmin', 'tags',
               'token_balance', 'token_balance_updated_at'];
     }
 

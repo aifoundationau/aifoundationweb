@@ -426,6 +426,40 @@ test('RBAC: founding SuperAdmins cannot be demoted', async () => {
     await assert.rejects(rbac.setUserRole({ actor: superadmin, body: { targetUid: 'missing_uid', role: 'admin', confirmRoleChange: true } }), e => e.statusCode === 404);
 });
 
+test('RBAC: AI Foundation accounts are isolated from other web apps sharing Firestore', async () => {
+    const firebase = fakeFirebase();
+    firebase.cols.set('users', new Map([
+        ['aif_user', { email: 'aif@example.com', displayName: 'AIF User', tag: 'aifoundation', role: 'supporter' }],
+        ['legacy_user', { email: 'legacy@example.com', displayName: 'Legacy User', role: 'admin' }],
+        ['rto_admin', { email: 'rto@example.com', displayName: 'RTO Admin', tenantTag: 'rto-ai', role: 'admin' }],
+        ['lms_super', { email: 'lms@example.com', displayName: 'LMS Super', tag: 'lms', role: 'superadmin' }]
+    ]));
+    const rbac = createRbacService({ firebase, now: () => NOW });
+
+    const { appScope, users, roleDefinitions } = await rbac.listUsers();
+    assert.equal(appScope, 'aifoundation');
+    assert.ok(roleDefinitions && roleDefinitions.supporter && roleDefinitions.admin && roleDefinitions.superadmin);
+    assert.deepEqual(users.map(u => u.uid).sort(), ['aif_user', 'legacy_user']);
+    assert.ok(Array.isArray(users.find(u => u.uid === 'aif_user').permissions));
+    assert.equal(users.find(u => u.uid === 'aif_user').appScope, 'aifoundation');
+
+    await assert.rejects(
+        rbac.setUserRole({ actor: superadmin, body: { targetUid: 'rto_admin', role: 'superadmin', confirmRoleChange: true } }),
+        e => e.statusCode === 404
+    );
+    await assert.rejects(
+        rbac.setUserRole({ actor: superadmin, body: { targetUid: 'lms_super', role: 'supporter', confirmRoleChange: true } }),
+        e => e.statusCode === 404
+    );
+
+    const updated = await rbac.setUserRole({ actor: superadmin, body: { targetUid: 'aif_user', role: 'admin', confirmRoleChange: true } });
+    assert.equal(updated.user.aifoundationRole, undefined);
+    assert.equal(updated.user.role, 'admin');
+    assert.equal(updated.user.appScope, 'aifoundation');
+    assert.equal(firebase.cols.get('users').get('aif_user').aifoundationRole, 'admin');
+    assert.ok(firebase.cols.get('users').get('aif_user').registeredApps.includes('aifoundation'));
+});
+
 test('member-topic-interest-matcher: picks up active members who replied to related Topics Chat threads and messages both users', async () => {
     const interested = { uid: 'interested_004', email: 'i@uni.edu.au', name: 'Ines', isAdmin: false, isSuperAdmin: false };
     const { svc, firebase, advance } = service();

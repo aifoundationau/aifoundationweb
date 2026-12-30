@@ -850,7 +850,61 @@ Rate limit: one message per member every 3 seconds. Stored as `{ topic, text, au
 ```
 
 #### Dynamic RBAC Role Powers (`GET /api/rbac/users`, `POST /api/rbac/role`, `aifoundation_rbac_audit/{id}`)
-- All new Google registrants initialize strictly as `role: "supporter"`. Founding SuperAdmins (`isFoundingSuperAdminUser`) cannot be demoted. SuperAdmins can grant/update roles (`supporter | admin | superadmin`) via `{ targetUid, role, confirmRoleChange: true }` (`additionalProperties: false`), updating `users/{uid}` and `admins/admin_emails` and logging an immutable audit record in `aifoundation_rbac_audit`.
+- **App-Independent Isolation**: RBAC manages **only** AI Foundation (`appScope: "aifoundation"`) accounts. Foreign-app-only `users/{uid}` profiles (e.g., `tag: "lms"`, `tenantTag: "rto-ai"` without `aifoundationRole` or `"aifoundation"` in `registeredApps`) are excluded from `GET /api/rbac/users` and rejected (`404`) by `POST /api/rbac/role`. `firestore.rules` locks both `aifoundationRole` and `registeredApps` inside `privilegedFields()` against client writes.
+- All new Google registrants initialize strictly as `role: "supporter"`, `aifoundationRole: "supporter"`. Founding SuperAdmins (`isFoundingSuperAdminUser`) cannot be demoted (`403`).
+- **`GET /api/rbac/users` Response (SuperAdmin only)**:
+  ```json
+  {
+    "appScope": "aifoundation",
+    "users": [
+      {
+        "uid": "string",
+        "email": "string",
+        "displayName": "string",
+        "role": "supporter | admin | superadmin",
+        "classification": "Supporter | Admin | Superadmin",
+        "appScope": "aifoundation",
+        "permissions": ["string"],
+        "isSuperAdmin": "boolean",
+        "isFoundingSuperAdmin": "boolean",
+        "createdAt": "ISO-8601 string",
+        "lastLoginAt": "ISO-8601 string",
+        "roleUpdatedAt": "ISO-8601 string",
+        "roleUpdatedBy": "string"
+      }
+    ],
+    "auditLogs": [
+      {
+        "id": "string",
+        "actorEmail": "string",
+        "targetUid": "string",
+        "targetEmail": "string",
+        "previousRole": "supporter | admin | superadmin",
+        "newRole": "supporter | admin | superadmin",
+        "createdAt": "ISO-8601 string"
+      }
+    ],
+    "roleDefinitions": { "supporter": {}, "admin": {}, "superadmin": {} }
+  }
+  ```
+- **`POST /api/rbac/role` Request (SuperAdmin only, `additionalProperties: false` / Zod `.strict()`, header `x-idempotency-key`)**:
+  ```json
+  {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["targetUid", "role", "confirmRoleChange"],
+    "properties": {
+      "targetUid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{4,128}$" },
+      "role": { "type": "string", "enum": ["supporter", "admin", "superadmin"] },
+      "confirmRoleChange": { "const": true }
+    }
+  }
+  ```
+  Updates `users/{uid}` (`aifoundationRole`, `registeredApps`, `role`, `status`, `classification`, `isSuperAdmin`, `roleUpdatedBy`, `roleUpdatedAt`, `updatedAt`) and `admins/admin_emails`, invalidates role caches, and writes an immutable audit record in `aifoundation_rbac_audit`.
+- **Admin UI DOM Automation Bindings (`#admin-users-roles`)**:
+  - Navigation: `superadmin-users-roles-tab`, `superadmin-users-roles-mobile-tab`, `menu-users-roles-btn`, `overview-users-roles-card`.
+  - Controls: `rbac-refresh-btn`, `rbac-users-search`, `rbac-filter-all`, `rbac-filter-superadmin`, `rbac-filter-admin`, `rbac-filter-supporter`, `rbac-users-list`, `rbac-role-select`, `rbac-stage-role-btn`, `rbac-confirm-apply-btn`, `rbac-confirm-cancel-btn`, `rbac-audit-list`.
+  - Concierge (`window.AiFoundationRbacConcierge`): `rbac-concierge-input`, `rbac-concierge-run-btn`, `rbac-chip-explain`, `rbac-chip-superadmins`, `rbac-chip-admins`, `rbac-chip-guide`.
 
 #### Contact Us — Sign In to Talk to David & Customer Enquiries Chat (`#contactChatForm` -> `POST /api/chat/send`)
 - **No Email Client (`mailto:`)**: Legacy `mailto:support@aifoundation.net.au` form submissions are removed from Contact Us and Services enquiry buttons.

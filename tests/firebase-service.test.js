@@ -62,6 +62,16 @@ test('a verified email on no list stays a supporter', async t => {
     assert.deepEqual(await savedRole(t, { uid: 'user1', email: 'user1@example.com', emailVerified: true }), SUPPORTER);
 });
 
+test('hasAiFoundationScope isolates AI Foundation roles from other web apps', () => {
+    assert.equal(firebase.hasAiFoundationScope({ tag: 'aifoundation', role: 'admin' }), true);
+    assert.equal(firebase.hasAiFoundationScope({ role: 'admin' }), true);
+    assert.equal(firebase.hasAiFoundationScope({ tag: 'lms', role: 'admin', aifoundationRole: 'supporter' }), true);
+    assert.equal(firebase.hasAiFoundationScope({ tag: 'lms', registeredApps: ['lms', 'aifoundation'], role: 'admin' }), true);
+    assert.equal(firebase.hasAiFoundationScope({ tag: 'lms', role: 'admin' }), false);
+    assert.equal(firebase.hasAiFoundationScope({ tenantTag: 'rto-ai', role: 'superadmin' }), false);
+    assert.equal(firebase.hasAiFoundationScope(null), false);
+});
+
 // Chat messages as listDocuments('chat_interactions') returns them ({ id, fields })
 const SUPERADMIN_UID = 'ZK79FRQoVlYhsgvMibhi81dRUWj2';
 const chatDoc = (id, fields) => ({

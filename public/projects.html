@@ -41,7 +41,7 @@
     <meta name="twitter:image" content="https://www.aifoundation.net.au/assets/logo.png">
     <meta name="twitter:image:alt" content="AI Projects &amp; Enterprise Deployments | AI Foundation Australia">
 
-    <link rel="stylesheet" href="style.css?v=81">
+    <link rel="stylesheet" href="style.css?v=82">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script type="application/ld+json">
@@ -186,6 +186,15 @@
                                             <div class="item-text">
                                                 <strong>Settings &amp; Admin Panel</strong>
                                                 <small>Full administrative controls</small>
+                                            </div>
+                                        </button>
+                                    </li>
+                                    <li id="menuUsersRolesItem" style="display: none;">
+                                        <button type="button" class="dropdown-item" id="menuUsersRolesBtn" data-agent-id="menu-users-roles-btn" data-testid="menu-users-roles-btn" aria-label="Open Users, Roles and Permissions">
+                                            <span class="item-icon-wrap" style="background: rgba(99, 102, 241, 0.12); color: #4f46e5;"><i class="fa-solid fa-user-shield"></i></span>
+                                            <div class="item-text">
+                                                <strong>Users, Roles &amp; Permissions</strong>
+                                                <small>Manage AI Foundation accounts &amp; RBAC</small>
                                             </div>
                                         </button>
                                     </li>
@@ -782,6 +791,13 @@
                                 </div>
                                 <i class="fa-solid fa-check active-check"></i>
                             </li>
+                            <li class="admin-mobile-menu-item" data-target="admin-users-roles" data-agent-id="superadmin-users-roles-mobile-tab" data-testid="superadmin-users-roles-mobile-tab">
+                                <div class="admin-mobile-item-left">
+                                    <i class="fa-solid fa-user-shield"></i>
+                                    <span>Users, Roles &amp; Permissions</span>
+                                </div>
+                                <i class="fa-solid fa-check active-check"></i>
+                            </li>
                             <li class="admin-mobile-menu-item" data-target="admin-token-accounts">
                                 <div class="admin-mobile-item-left">
                                     <i class="fa-solid fa-wallet"></i>
@@ -831,6 +847,7 @@
                         <option value="admin-services-pricing">Services &amp; Pricing</option>
                         <option value="admin-database-activity">Database Activity</option>
                         <option value="admin-buy-tokens">Buy Tokens</option>
+                        <option value="admin-users-roles">Users, Roles &amp; Permissions</option>
                         <option value="admin-token-accounts">Token Accounts</option>
                         <option value="admin-strategy-briefs">Strategy Briefs</option>
                         <option value="admin-regional-edu-studio">Regional Edu Studio</option>
@@ -883,6 +900,10 @@
                                 <li class="sidebar-item" data-target="admin-buy-tokens" title="Buy tokens for your account">
                                     <i class="fa-solid fa-coins"></i>
                                     <span>Buy Tokens</span>
+                                </li>
+                                <li class="sidebar-item" data-target="admin-users-roles" data-agent-id="superadmin-users-roles-tab" data-testid="superadmin-users-roles-tab" aria-label="Users, Roles and Permissions" title="Manage AI Foundation users, roles, permissions & RBAC audit log">
+                                    <i class="fa-solid fa-user-shield"></i>
+                                    <span>Users, Roles &amp; Permissions</span>
                                 </li>
                                 <li class="sidebar-item" data-target="admin-token-accounts" title="Every account's tokens; add tokens to an account">
                                     <i class="fa-solid fa-wallet"></i>
@@ -994,6 +1015,14 @@
                                     </div>
                                     <strong style="display: block; font-size: 1rem; color: #0f172a; margin-bottom: 4px;">Database Activity</strong>
                                     <small style="color: #64748b; font-size: 0.82rem; line-height: 1.4; display: block;">Multi-tenant recent inputs</small>
+                                </div>
+
+                                <div class="admin-overview-card" data-jump="admin-users-roles" data-agent-id="overview-users-roles-card" data-testid="overview-users-roles-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; cursor: pointer; transition: all 0.2s;">
+                                    <div style="width: 40px; height: 40px; border-radius: 8px; background: rgba(99, 102, 241, 0.12); color: #4f46e5; display: flex; align-items: center; justify-content: center; font-size: 18px; margin-bottom: 12px;">
+                                        <i class="fa-solid fa-user-shield"></i>
+                                    </div>
+                                    <strong style="display: block; font-size: 1rem; color: #0f172a; margin-bottom: 4px;">Users, Roles &amp; Permissions</strong>
+                                    <small style="color: #64748b; font-size: 0.82rem; line-height: 1.4; display: block;">AI Foundation user list, RBAC roles &amp; audit trail</small>
                                 </div>
 
                                 <div class="admin-overview-card" data-jump="admin-register-details" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; cursor: pointer; transition: all 0.2s;">
@@ -1246,6 +1275,140 @@
                                 </button>
                                 <div class="buy-tokens-secure"><i class="fa-solid fa-shield-halved"></i> Secure payments powered by Stripe</div>
                                 <div id="buyTokensStatus" class="service-prices-status" role="status" style="display: none;"></div>
+                            </div>
+                        </div>
+
+                        <!-- Users, Roles & Permissions Section (SuperAdmin only, AI Foundation independent RBAC) -->
+                        <div id="admin-users-roles" class="admin-tab-content" style="display: none;">
+                            <div class="rbac-header">
+                                <div>
+                                    <h2 style="font-size: 1.25rem; margin: 0 0 6px; color: #0f172a; display: flex; align-items: center; gap: 10px;">
+                                        <i class="fa-solid fa-user-shield" style="color: #4f46e5;"></i>
+                                        Users, Roles &amp; Permissions
+                                    </h2>
+                                    <p class="rbac-subtitle">
+                                        Independent AI Foundation (<code>#aifoundation</code>) accounts &mdash; roles here apply strictly to AI Foundation and never alter other web apps.
+                                    </p>
+                                </div>
+                                <button type="button" id="refreshRbacUsersBtn" class="db-refresh-btn" data-agent-id="rbac-refresh-btn" data-testid="rbac-refresh-btn" aria-label="Refresh users, roles and audit log">
+                                    <i class="fa-solid fa-arrows-rotate"></i> Refresh Users
+                                </button>
+                            </div>
+
+                            <div id="rbacSummaryTiles" class="rbac-summary-tiles" role="region" aria-label="AI Foundation user role counts">
+                                <div class="rbac-count-tile">
+                                    <span class="rbac-count-label">Total Users</span>
+                                    <strong id="rbacCountTotal" class="rbac-count-value">-</strong>
+                                </div>
+                                <div class="rbac-count-tile">
+                                    <span class="rbac-count-label">SuperAdmins</span>
+                                    <strong id="rbacCountSuperadmin" class="rbac-count-value">-</strong>
+                                </div>
+                                <div class="rbac-count-tile">
+                                    <span class="rbac-count-label">Administrators</span>
+                                    <strong id="rbacCountAdmin" class="rbac-count-value">-</strong>
+                                </div>
+                                <div class="rbac-count-tile">
+                                    <span class="rbac-count-label">Supporters</span>
+                                    <strong id="rbacCountSupporter" class="rbac-count-value">-</strong>
+                                </div>
+                            </div>
+
+                            <div id="rbacConciergeCard" class="rbac-concierge-card" role="region" aria-label="RBAC Personal AI Agent Concierge">
+                                <div class="rbac-concierge-head">
+                                    <i class="fa-solid fa-sparkles"></i>
+                                    <strong>AI RBAC Concierge</strong>
+                                    <span class="rbac-concierge-badge">Works on all models &amp; offline fallback</span>
+                                </div>
+                                <div class="rbac-concierge-row">
+                                    <input type="text" id="rbacConciergeInput" class="rbac-concierge-input" placeholder="e.g. Explain permissions, Show admins, or Promote sam@example.com to admin" data-agent-id="rbac-concierge-input" data-testid="rbac-concierge-input" aria-label="Ask or instruct the RBAC concierge">
+                                    <button type="button" id="rbacConciergeRunBtn" class="rbac-concierge-btn" data-agent-id="rbac-concierge-run-btn" data-testid="rbac-concierge-run-btn" aria-label="Run RBAC concierge command">
+                                        <i class="fa-solid fa-paper-plane"></i> Ask Concierge
+                                    </button>
+                                </div>
+                                <div class="rbac-concierge-chips" aria-label="Quick concierge actions">
+                                    <button type="button" class="rbac-chip-btn" data-rbac-prompt="Explain permissions" data-agent-id="rbac-chip-explain" data-testid="rbac-chip-explain">Explain Permissions</button>
+                                    <button type="button" class="rbac-chip-btn" data-rbac-prompt="Show superadmins" data-agent-id="rbac-chip-superadmins" data-testid="rbac-chip-superadmins">Show SuperAdmins</button>
+                                    <button type="button" class="rbac-chip-btn" data-rbac-prompt="Show admins" data-agent-id="rbac-chip-admins" data-testid="rbac-chip-admins">Show Admins</button>
+                                    <button type="button" class="rbac-chip-btn" data-rbac-prompt="How to change a role" data-agent-id="rbac-chip-guide" data-testid="rbac-chip-guide">How to Change a Role</button>
+                                </div>
+                                <div id="rbacConciergeOutput" class="rbac-concierge-output" role="status" aria-live="polite" hidden></div>
+                            </div>
+
+                            <div id="rbacPermissionsMatrix" class="rbac-permissions-grid" role="region" aria-label="Role permissions matrix">
+                                <!-- Filled by app.js from server roleDefinitions (with deterministic fallback) -->
+                            </div>
+
+                            <div class="rbac-management-layout">
+                                <div class="rbac-users-browse">
+                                    <input type="search" id="rbacUsersSearch" class="token-accounts-search" placeholder="Search by name, email, UID or role" data-agent-id="rbac-users-search" data-testid="rbac-users-search" aria-label="Search users by name, email, UID or role" autocomplete="off">
+                                    <div class="rbac-filter-pills" role="group" aria-label="Filter users by role">
+                                        <button type="button" id="rbacFilterAll" class="rbac-filter-btn is-active" data-role-filter="all" data-agent-id="rbac-filter-all" data-testid="rbac-filter-all" aria-pressed="true">All</button>
+                                        <button type="button" id="rbacFilterSuperadmin" class="rbac-filter-btn" data-role-filter="superadmin" data-agent-id="rbac-filter-superadmin" data-testid="rbac-filter-superadmin" aria-pressed="false">SuperAdmins</button>
+                                        <button type="button" id="rbacFilterAdmin" class="rbac-filter-btn" data-role-filter="admin" data-agent-id="rbac-filter-admin" data-testid="rbac-filter-admin" aria-pressed="false">Admins</button>
+                                        <button type="button" id="rbacFilterSupporter" class="rbac-filter-btn" data-role-filter="supporter" data-agent-id="rbac-filter-supporter" data-testid="rbac-filter-supporter" aria-pressed="false">Supporters</button>
+                                    </div>
+                                    <div id="rbacUsersList" class="rbac-users-list" role="region" aria-label="Registered AI Foundation users" data-agent-id="rbac-users-list" data-testid="rbac-users-list">
+                                        <!-- One row per AI Foundation account, built by app.js -->
+                                    </div>
+                                </div>
+
+                                <div id="rbacEditorPanel" class="rbac-editor-card" hidden>
+                                    <div class="rbac-editor-identity">
+                                        <div class="rbac-editor-heading">
+                                            <strong id="rbacSelectedName">Select a user</strong>
+                                            <span id="rbacSelectedCurrentBadge" class="rbac-role-pill is-supporter">Supporter</span>
+                                        </div>
+                                        <div id="rbacSelectedEmail" class="rbac-editor-email"></div>
+                                        <div id="rbacSelectedUid" class="rbac-editor-uid"></div>
+                                        <div id="rbacSelectedMeta" class="rbac-editor-meta"></div>
+                                    </div>
+
+                                    <div id="rbacFoundingLockNotice" class="rbac-founding-notice" hidden>
+                                        <i class="fa-solid fa-lock"></i>
+                                        <span>Immutable Founding SuperAdmin &mdash; this owner account cannot be demoted or stripped of SuperAdmin privileges.</span>
+                                    </div>
+
+                                    <div class="rbac-role-controls">
+                                        <label for="rbacRoleSelect" class="rbac-field-label">AI Foundation Role</label>
+                                        <select id="rbacRoleSelect" class="rbac-role-select" data-agent-id="rbac-role-select" data-testid="rbac-role-select" aria-label="Select AI Foundation role">
+                                            <option value="supporter">Supporter &mdash; Member &amp; Token Access</option>
+                                            <option value="admin">Administrator &mdash; Content &amp; Pricing</option>
+                                            <option value="superadmin">SuperAdmin &mdash; Full RBAC &amp; Owner Access</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="rbac-preview-box">
+                                        <span class="rbac-preview-title">Permissions granted by selected role</span>
+                                        <ul id="rbacRolePermissionsPreview" class="rbac-permissions-list"></ul>
+                                    </div>
+
+                                    <button type="button" id="rbacStageRoleBtn" class="service-prices-save-btn rbac-stage-btn" data-agent-id="rbac-stage-role-btn" data-testid="rbac-stage-role-btn" disabled>
+                                        <i class="fa-solid fa-shield-halved"></i> Review Role Change
+                                    </button>
+
+                                    <div id="rbacConfirmBar" class="rbac-confirm-bar" role="alertdialog" aria-labelledby="rbacConfirmText" hidden>
+                                        <p id="rbacConfirmText" class="rbac-confirm-text"></p>
+                                        <div class="rbac-confirm-actions">
+                                            <button type="button" id="rbacConfirmApplyBtn" class="rbac-confirm-apply-btn" data-agent-id="rbac-confirm-apply-btn" data-testid="rbac-confirm-apply-btn">
+                                                <i class="fa-solid fa-check"></i> Confirm Role Update
+                                            </button>
+                                            <button type="button" id="rbacConfirmCancelBtn" class="rbac-confirm-cancel-btn" data-agent-id="rbac-confirm-cancel-btn" data-testid="rbac-confirm-cancel-btn">
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="rbacStatusMsg" class="service-prices-status" role="status" aria-live="polite" style="display: none;"></div>
+
+                            <div id="rbacAuditSection" class="rbac-audit-section">
+                                <h3><i class="fa-solid fa-clock-rotate-left"></i> Recent Role-Change Audit Log</h3>
+                                <p class="rbac-audit-subtitle">Immutable trail recorded in <code>aifoundation_rbac_audit</code> (last 30 changes).</p>
+                                <div id="rbacAuditList" class="rbac-audit-list" data-agent-id="rbac-audit-list" data-testid="rbac-audit-list">
+                                    <!-- Filled by app.js -->
+                                </div>
                             </div>
                         </div>
 
@@ -2063,7 +2226,7 @@
 
         <script src="site-locale.js?v=1"></script>
         <script src="service-pricing.js?v=9"></script>
-        <script src="app.js?v=84"></script>
+        <script src="app.js?v=85"></script>
         <script src="install-app.js?v=1"></script>
     <script src="membership.js?v=16"></script>
 </body>
